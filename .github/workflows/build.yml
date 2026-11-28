@@ -12,8 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The runner image adds Microsoft's apt repository, which no step here
+      # installs from. When it doesn't answer, as with a 403 and "is no
+      # longer signed", apt-get update fails the job before anything is
+      # built. So its sources go first, in each job.
       - name: Install build dependencies
         run: |
+          grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d \
+            | sudo xargs -0r rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential autoconf automake libtool
@@ -116,6 +122,8 @@ jobs:
       # the version it got.
       - name: Install build dependencies
         run: |
+          grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d \
+            | sudo xargs -0r rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake
@@ -406,6 +414,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          grep -rlZ 'packages\.microsoft\.com' /etc/apt/sources.list.d \
+            | sudo xargs -0r rm -f
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake asciidoctor ruby-rouge

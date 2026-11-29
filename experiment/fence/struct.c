@@ -666,12 +666,17 @@ void path_place( struct model *m, struct cursor c, const struct step *s,
 }
 
 /* Walks to the object p ends at, a list, a map or a stream, for a call that
- * changes it. */
+ * works on it. A call that changes it is a change for #714's rule. */
 struct obj *walk_obj( struct model *m, const struct path *p, enum kind k,
-		const char *nil_msg, unsigned long *fp )
+		const char *nil_msg, unsigned long *fp, int change )
 {
-	struct obj *root = path_root( m, p, m->running );
-	struct cursor c = path_walk( m, root, p, p->nsteps, 1, fp, 0 );
+	struct obj *root;
+	struct cursor c;
+
+	if ( change )
+		global_change_rule( m, p );
+	root = path_root( m, p, m->running );
+	c = path_walk( m, root, p, p->nsteps, 1, fp, 0 );
 
 	if ( c.t != 0 )
 		model_bug( m, "a path to a %s ends at a tree", kind_name( k ) );
@@ -704,25 +709,47 @@ struct vfp vfp_of( struct value v )
 	return f;
 }
 
+/* #714's rule (theory 5): what a new parser runs doesn't change a global, or
+ * take a reference out of one. The model checks it as the call is made; colm
+ * checks it at compile time. */
+void global_change_rule( struct model *m, const struct path *p )
+{
+	if ( p->root == R_GLOBAL && m->fence && under_new_parser( m ) )
+		model_refuse( m, "a new parser's action changes a global" );
+}
+
+static void global_take_rule( struct model *m, const struct path *p, struct value v )
+{
+	if ( p->root == R_GLOBAL && m->fence && under_new_parser( m ) &&
+			( v.tag == V_OBJ || ( v.tag == V_TREE && tree_holds_ptr( v.u.t ) ) ) )
+		model_refuse( m, "a new parser's action takes a reference out of a global" );
+}
+
 struct value path_get( struct model *m, const struct path *p )
 {
 	struct obj *root = path_root( m, p, m->running );
+	struct value v;
 	struct place pl;
 	struct cursor c;
 
 	if ( p->nsteps == 0 ) {
+		v = v_obj( root );
+		global_take_rule( m, p, v );
 		obj_upref( m, root );
-		return v_obj( root );
+		return v;
 	}
 
 	c = path_walk( m, root, p, p->nsteps - 1, 0, 0, 0 );
 	path_place( m, c, &p->steps[p->nsteps - 1], 0, &pl );
 
 	if ( pl.field != 0 )
-		return place_read( m, pl.field );
-
-	tree_upref( m, *pl.tslot );
-	return v_tree( *pl.tslot );
+		v = place_read( m, pl.field );
+	else {
+		tree_upref( m, *pl.tslot );
+		v = v_tree( *pl.tslot );
+	}
+	global_take_rule( m, p, v );
+	return v;
 }
 
 static void check_place_value( struct model *m, const struct place *pl, struct value v )
@@ -749,6 +776,7 @@ void path_set( struct model *m, const struct path *p, struct value v )
 
 	if ( p->nsteps == 0 )
 		model_bug( m, "a place named by no step" );
+	global_change_rule( m, p );
 
 	c = path_walk( m, root, p, p->nsteps - 1, 1, fp, 0 );
 	path_place( m, c, &p->steps[p->nsteps - 1], 1, &pl );
@@ -823,7 +851,7 @@ static struct record *container_record( struct model *m, enum rkind kind, enum r
 static void list_push( struct model *m, const struct path *p, struct value v, int tail )
 {
 	unsigned long fp[PATH_STEPS];
-	struct list *l = (struct list*)walk_obj( m, p, K_LIST, "push onto a nil list", fp );
+	struct list *l = (struct list*)walk_obj( m, p, K_LIST, "push onto a nil list", fp, 1 );
 	struct el *el = el_new( m );
 
 	place_store( m, &el->val, value_weak( l->h.type ), v );
@@ -854,7 +882,7 @@ void list_push_head( struct model *m, const struct path *p, struct value v )
 static struct value list_pop( struct model *m, const struct path *p, int tail )
 {
 	unsigned long fp[PATH_STEPS];
-	struct list *l = (struct list*)walk_obj( m, p, K_LIST, "pop from a nil list", fp );
+	struct list *l = (struct list*)walk_obj( m, p, K_LIST, "pop from a nil list", fp, 1 );
 	struct el *el;
 	struct value v;
 
@@ -911,7 +939,7 @@ static void map_add( struct model *m, const struct path *p, const unsigned long 
 int map_insert( struct model *m, const struct path *p, long key, struct value v )
 {
 	unsigned long fp[PATH_STEPS];
-	struct map *map = (struct map*)walk_obj( m, p, K_MAP, "insert into a nil map", fp );
+	struct map *map = (struct map*)walk_obj( m, p, K_MAP, "insert into a nil map", fp, 1 );
 
 	/* An insert of a key the map has changes nothing, as colm's does. */
 	if ( map_lookup( map, key ) != 0 )
@@ -923,7 +951,7 @@ int map_insert( struct model *m, const struct path *p, long key, struct value v 
 void map_set( struct model *m, const struct path *p, long key, struct value v )
 {
 	unsigned long fp[PATH_STEPS];
-	struct map *map = (struct map*)walk_obj( m, p, K_MAP, "set in a nil map", fp );
+	struct map *map = (struct map*)walk_obj( m, p, K_MAP, "set in a nil map", fp, 1 );
 	struct el *el = map_lookup( map, key );
 	struct value old;
 
@@ -951,7 +979,7 @@ void map_set( struct model *m, const struct path *p, long key, struct value v )
 struct value map_remove( struct model *m, const struct path *p, long key )
 {
 	unsigned long fp[PATH_STEPS];
-	struct map *map = (struct map*)walk_obj( m, p, K_MAP, "remove from a nil map", fp );
+	struct map *map = (struct map*)walk_obj( m, p, K_MAP, "remove from a nil map", fp, 1 );
 	struct el *el = map_lookup( map, key ), *after;
 	struct value v;
 
@@ -980,5 +1008,7 @@ struct value map_find( struct model *m, const struct path *p, long key )
 {
 	struct map *map = (struct map*)read_obj( m, p, K_MAP, "find in a nil map" );
 	struct el *el = map_lookup( map, key );
-	return el != 0 ? place_read( m, &el->val ) : v_nil();
+	struct value v = el != 0 ? place_read( m, &el->val ) : v_nil();
+	global_take_rule( m, p, v );
+	return v;
 }

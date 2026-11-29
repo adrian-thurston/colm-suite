@@ -25,6 +25,9 @@
 
 static const struct tcase *const tables[] = {
 	lifetime_cases,
+	interfere_cases,
+	copy_cases,
+	results_cases,
 	0
 };
 

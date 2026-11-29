@@ -65,5 +65,8 @@ void check_log( struct model *m, const char *expect, const char *file, int line 
 
 /* Each table ends with an entry whose group is nil. */
 extern const struct tcase lifetime_cases[];
+extern const struct tcase interfere_cases[];
+extern const struct tcase copy_cases[];
+extern const struct tcase results_cases[];
 
 #endif

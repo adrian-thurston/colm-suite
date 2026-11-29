@@ -383,6 +383,15 @@ struct model
 	/* The parser whose action is running, or nil for outside code. */
 	struct parser *running;
 
+	/* What the last fence_copy() did, for the bench. */
+	struct copy_stats {
+		long structs;
+		long trees_copied;
+		long trees_shared;
+		long weak_fixed;
+		long memo;
+	} copy_stats;
+
 	char *log;
 	size_t log_len, log_cap;
 };
@@ -485,7 +494,7 @@ struct cursor path_walk( struct model *m, struct obj *root, const struct path *p
 void path_place( struct model *m, struct cursor c, const struct step *s, int write,
 		struct place *pl );
 struct obj *walk_obj( struct model *m, const struct path *p, enum kind k,
-		const char *nil_msg, unsigned long *fp );
+		const char *nil_msg, unsigned long *fp, int change );
 struct vfp vfp_of( struct value v );
 void el_free( struct model *m, struct el *el );
 void list_link_tail( struct list *l, struct el *el );
@@ -529,6 +538,14 @@ void record_path( struct model *m, struct record *r, const struct path *p,
 void block_undo( struct model *m, struct parser *p, struct block *b );
 void block_release( struct model *m, struct block *b );
 
+/* fence.c */
+int type_can_hold( const struct mtype *type, enum kind k );
+struct obj *fence_copy( struct model *m, struct obj *ctx );
+
+/* The fence's rules (struct.c, parser.c). */
+int under_new_parser( struct model *m );
+void global_change_rule( struct model *m, const struct path *p );
+
 /* tree.c */
 struct tree *tree_leaf( struct model *m, const struct mtype *type, const char *text );
 struct tree *tree_node( struct model *m, const struct mtype *type, int nkids, ... );
@@ -542,6 +559,8 @@ void tree_set_attr( struct model *m, struct tree *t, int i, struct tree *attr );
 struct tree *tree_kid( struct tree *t, int i );
 struct tree *tree_attr( struct tree *t, int i );
 struct obj *tree_ptr_get( struct tree *t );
+int tree_holds_ptr( struct tree *t );
+struct tree *tree_blank( struct model *m, struct tree *like );
 
 /* dump.c */
 char *value_dump( struct model *m, struct value v );

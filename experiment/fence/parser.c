@@ -107,7 +107,8 @@ struct obj *stream_new( struct model *m, const char *text )
 char *stream_pull( struct model *m, const struct path *p, long n )
 {
 	unsigned long fp[PATH_STEPS];
-	struct stream *s = (struct stream*)walk_obj( m, p, K_STREAM, "pull from a nil stream", fp );
+	struct stream *s = (struct stream*)walk_obj( m, p, K_STREAM,
+			"pull from a nil stream", fp, 1 );
 	char *text;
 
 	if ( n < 0 )
@@ -131,9 +132,12 @@ char *stream_pull( struct model *m, const struct path *p, long n )
 	return text;
 }
 
+/* What goes to a stream isn't undone, so #714's rule lets what a new parser
+ * runs send to a stream a global holds (its requirement 6). */
 void stream_write( struct model *m, const struct path *p, const char *text )
 {
-	struct stream *s = (struct stream*)walk_obj( m, p, K_STREAM, "write to a nil stream", 0 );
+	struct stream *s = (struct stream*)walk_obj( m, p, K_STREAM,
+			"write to a nil stream", 0, 0 );
 	tb_append( m, &s->out, text, strlen( text ) );
 }
 
@@ -428,11 +432,30 @@ static void finish_steps( struct model *m, struct parser *p )
 	p->finished = 1;
 }
 
-/* A restartable parser. */
+/* A restartable parser. With the fence on, its context is a deep copy of what
+ * it is given (theory 2). With it off, it is the object itself, as on main. */
 struct parser *new_parser( struct model *m, const struct grammar *g, struct obj *ctx )
 {
-	obj_upref( m, ctx );
-	return parser_make( m, g, ctx, 1 );
+	struct obj *c;
+	if ( m->fence )
+		c = fence_copy( m, ctx );
+	else {
+		obj_upref( m, ctx );
+		c = ctx;
+	}
+	return parser_make( m, g, c, 1 );
+}
+
+/* Whether a new parser is on the running chain: its own actions, or a parse
+ * one of them started. */
+int under_new_parser( struct model *m )
+{
+	struct parser *r;
+	for ( r = m->running; r != 0; r = r->caller ) {
+		if ( r->restartable )
+			return 1;
+	}
+	return 0;
 }
 
 void parser_send( struct model *m, struct parser *p, const char *text )

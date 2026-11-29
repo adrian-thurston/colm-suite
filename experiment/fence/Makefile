@@ -8,8 +8,8 @@ endif
 CFLAGS ?= -O2 -g
 MODEL_CFLAGS = -std=gnu11 -Wall -Wextra
 
-MODEL = heap.c tree.c struct.c undo.c parser.c dump.c
-CASES = runner.c t_lifetime.c
+MODEL = heap.c tree.c struct.c undo.c parser.c fence.c dump.c
+CASES = runner.c t_lifetime.c t_interfere.c t_copy.c t_results.c
 HEADERS = model.h test.h
 
 all: fence-test

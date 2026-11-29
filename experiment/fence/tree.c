@@ -210,3 +210,47 @@ struct obj *tree_ptr_get( struct tree *t )
 		return weak_get( t->ptr.w );
 	return 0;
 }
+
+/* Whether a pointer tree is anywhere in t. */
+int tree_holds_ptr( struct tree *t )
+{
+	struct tree **stack;
+	size_t len = 0, cap = 64;
+	int found = 0;
+
+	if ( t == 0 )
+		return 0;
+
+	stack = malloc( cap * sizeof(struct tree*) );
+	stack[len++] = t;
+	while ( len > 0 && !found ) {
+		struct tree *n = stack[--len];
+		int i;
+		if ( n->flags & ( PT_STRONG | PT_WEAK ) ) {
+			found = 1;
+			break;
+		}
+		for ( i = 0; i < n->nkids + n->nattrs; i++ ) {
+			if ( n->kids[i] == 0 )
+				continue;
+			if ( len == cap ) {
+				cap *= 2;
+				stack = realloc( stack, cap * sizeof(struct tree*) );
+			}
+			stack[len++] = n->kids[i];
+		}
+	}
+	free( stack );
+	return found;
+}
+
+/* For the copy: a node of like's type, shape, text and flags, with nothing in
+ * its kids, its attributes or its pointer, and refs 0. Each place the copy
+ * puts it counts it. */
+struct tree *tree_blank( struct model *m, struct tree *like )
+{
+	struct tree *t = tree_alloc( m, like->type, like->nkids, like->nattrs, like->text );
+	t->flags = like->flags;
+	t->refs = 0;
+	return t;
+}

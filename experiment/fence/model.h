@@ -19,6 +19,8 @@ struct model;
 struct obj;
 struct tree;
 struct weak;
+struct parser;
+struct record;
 
 /* What an allocation is, and what a declared type is. K_INT is a type's kind
  * only. K_BUF is memory an allocation owns, such as a map's table, so that a
@@ -217,6 +219,146 @@ struct path
 };
 
 /*
+ * Inputs, streams and the model parser (parser.c).
+ */
+
+/* Text that grows at both ends. data[start + len] is always 0. */
+struct tbuf
+{
+	char *data;
+	size_t start, len, cap;
+};
+
+/* A parser's input. front counts the changes at its front: a step's read, a
+ * push, a pull, and the undo of each. A send's append at the back doesn't
+ * count. */
+struct input
+{
+	struct obj h;
+	struct tbuf text;
+	unsigned long front;
+	struct parser *owner;
+};
+
+/* What a stream has to read, its count of pulls, and what was written to it,
+ * which is never undone. */
+struct stream
+{
+	struct obj h;
+	struct tbuf rest;
+	unsigned long pulls;
+	struct tbuf out;
+};
+
+/* Each character is a token. A '(' opens a point the parser can back up to,
+ * a ')' closes it, and a '!' backs up to it and takes the same text again
+ * with the alternative actions, or, on the alternative path, closes it. Any
+ * other character runs its action, if it has one. */
+typedef void (*action_fn)( struct model *m, struct parser *p, char tok );
+
+struct grammar
+{
+	const char *name;
+	action_fn primary[128];
+	action_fn alt[128];
+};
+
+struct point
+{
+	long steps;
+	int alt;
+};
+
+#define MAX_POINTS 16
+
+/* The records of one step, in order. */
+struct block
+{
+	struct alloc a;
+	long step;
+	struct block *prev, *next;
+	struct record *first, *last;
+};
+
+struct parser
+{
+	struct obj h;
+	const struct grammar *g;
+	struct obj *ctx;
+	struct input *input;
+	int restartable;
+	int finished;
+	long steps;
+	struct block *first, *last;
+	struct point points[MAX_POINTS];
+	int npoints;
+
+	/* What m->running was when the send or the parse that runs it began. */
+	struct parser *caller;
+};
+
+/* An item of a parse: its text, or a function, which stands for the item's
+ * code, that returns it (malloc'd). */
+struct item
+{
+	const char *text;
+	char *(*fn)( struct model *m, void *arg );
+	void *arg;
+};
+
+/*
+ * The undo log (undo.c). Records follow struct-lifetime-backing-up.md for what
+ * they hold, and keep theory item 6's fingerprint.
+ */
+
+enum rkind
+{
+	R_SET, R_SET_WEAK, R_LIST, R_MAP, R_STREAM_PULL, R_CONSUME,
+	R_INPUT_PUSH, R_INPUT_PULL, R_SEND, R_FINISH, R_PARSE, R_FINISHED,
+	R_POINT
+};
+
+enum rop
+{
+	OP_PUSH_TAIL, OP_PUSH_HEAD, OP_POP_TAIL, OP_POP_HEAD,
+	OP_INSERT, OP_SET, OP_REMOVE, OP_OPEN, OP_CLOSE
+};
+
+/* What a value was, by serial, never by pointer. */
+struct vfp
+{
+	enum vtag tag;
+	long i;
+	unsigned long serial;
+};
+
+struct record
+{
+	struct alloc a;
+	enum rkind kind;
+	enum rop op;
+	struct record *prev, *next;
+
+	/* A change through a path: the path, its R_OBJ root held, and the serial
+	 * of what each step reached. */
+	struct path path;
+	unsigned long fp[PATH_STEPS];
+
+	struct value old;           /* what goes back, held (a cell, for R_SET_WEAK) */
+	struct vfp written;         /* what the change put there */
+	struct el *el;              /* a popped or removed element, the record's alone */
+	struct el *el_after;        /* a removed map element's neighbour */
+	long key;
+
+	unsigned long before, after;   /* a count: changes, pulls, front or steps */
+	struct obj *held;           /* an input or a parser, held */
+	char *text;                 /* a buffer */
+	size_t len;
+	struct point *points;       /* a buffer, for R_FINISHED and R_POINT */
+	int npoints;
+};
+
+/*
  * The model.
  */
 
@@ -237,6 +379,9 @@ struct model
 	long nlive[K_COUNT];
 	unsigned long nalloc[K_COUNT];
 	size_t live_bytes[K_COUNT];
+
+	/* The parser whose action is running, or nil for outside code. */
+	struct parser *running;
 
 	char *log;
 	size_t log_len, log_cap;
@@ -317,6 +462,72 @@ int map_insert( struct model *m, const struct path *p, long key, struct value v 
 void map_set( struct model *m, const struct path *p, long key, struct value v );
 struct value map_remove( struct model *m, const struct path *p, long key );
 struct value map_find( struct model *m, const struct path *p, long key );
+
+/* For undo.c and parser.c. */
+struct cursor
+{
+	struct obj *o;
+	struct tree *t;
+};
+
+struct place
+{
+	struct value *field;
+	int weak;
+	int is_int;
+	struct tree **tslot;
+};
+
+struct obj *obj_alloc( struct model *m, enum kind k, const struct mtype *type, size_t size );
+struct obj *path_root( struct model *m, const struct path *p, struct parser *ctx_of );
+struct cursor path_walk( struct model *m, struct obj *root, const struct path *p, int n,
+		int write, unsigned long *fp, const unsigned long *check );
+void path_place( struct model *m, struct cursor c, const struct step *s, int write,
+		struct place *pl );
+struct obj *walk_obj( struct model *m, const struct path *p, enum kind k,
+		const char *nil_msg, unsigned long *fp );
+struct vfp vfp_of( struct value v );
+void el_free( struct model *m, struct el *el );
+void list_link_tail( struct list *l, struct el *el );
+void list_link_head( struct list *l, struct el *el );
+void list_unlink( struct list *l, struct el *el );
+struct el *map_lookup( const struct map *map, long key );
+void map_link( struct model *m, struct map *map, struct el *el, struct el *after );
+void map_unlink( struct map *map, struct el *el );
+
+/* parser.c */
+struct obj *stream_new( struct model *m, const char *text );
+char *stream_pull( struct model *m, const struct path *p, long n );
+void stream_write( struct model *m, const struct path *p, const char *text );
+const char *stream_rest( struct obj *s );
+const char *stream_output( struct obj *s );
+
+void input_push( struct model *m, struct obj *in, const char *text );
+char *input_pull( struct model *m, struct obj *in, long n );
+
+struct parser *new_parser( struct model *m, const struct grammar *g, struct obj *ctx );
+void parser_send( struct model *m, struct parser *p, const char *text );
+void parser_finish( struct model *m, struct parser *p );
+struct obj *parser_context( struct model *m, struct parser *p );
+struct obj *parser_gets( struct model *m, struct parser *p );
+void model_parse( struct model *m, const struct grammar *g, struct obj *ctx,
+		const struct item *items, int n );
+
+void parser_teardown( struct model *m, struct parser *p );
+void input_teardown( struct model *m, struct input *in );
+void stream_teardown( struct model *m, struct stream *s );
+void backup_to( struct model *m, struct parser *p, long n );
+void tb_prepend( struct model *m, struct tbuf *b, const char *text, size_t n );
+void tb_take_front( struct model *m, struct tbuf *b, char *dest, size_t n );
+void tb_take_back( struct model *m, struct tbuf *b, size_t n );
+
+/* undo.c */
+struct record *record_new( struct model *m, enum rkind kind );
+struct record *record_in( struct model *m, struct block *b, enum rkind kind );
+void record_path( struct model *m, struct record *r, const struct path *p,
+		const unsigned long *fp, int nfp );
+void block_undo( struct model *m, struct parser *p, struct block *b );
+void block_release( struct model *m, struct block *b );
 
 /* tree.c */
 struct tree *tree_leaf( struct model *m, const struct mtype *type, const char *text );

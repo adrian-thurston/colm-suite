@@ -146,6 +146,9 @@ static void dump_obj( struct dumper *d, struct obj *o )
 		}
 		put( d, "}" );
 		break;
+	case K_STREAM:
+		put( d, "{rest \"%s\", out \"%s\"}", stream_rest( o ), stream_output( o ) );
+		break;
 	default:
 		break;
 	}

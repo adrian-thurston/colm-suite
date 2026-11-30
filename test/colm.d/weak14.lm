@@ -1,7 +1,8 @@
 # A loop over an attribute declared weak<list<T>> or weak<map<K, V>> walks the
 # list or the map the attribute refers to, as a loop over a strong attribute
 # does: the attribute of a tree held in a local, in a parameter, in another
-# attribute, and of lhs in a reduction action.
+# attribute, of lhs in a reduction action, and of a production's child there,
+# named by its capture and by its position.
 lex
 	ignore /[ \n]+/
 	token x /'x'/
@@ -26,6 +27,22 @@ def act
 		lhs.W = G
 		for V: int in lhs.W
 			print "lhs [V]\n"
+	}
+
+def leaf
+	W: weak<list<int>>
+	[x]
+	{
+		lhs.W = G
+	}
+
+def outer
+	[C: leaf]
+	{
+		for V: int in lhs.C.W
+			print "child [V]\n"
+		for V: int in r1.W
+			print "r1 [V]\n"
 	}
 
 void loopParam( P: start )
@@ -64,6 +81,7 @@ loopParam( T )
 G->push_tail( 3 )
 G->push_tail( 4 )
 A: act = parse act[ "x" ]
+O: outer = parse outer[ "x" ]
 ##### EXP #####
 list 1
 list 2
@@ -79,3 +97,7 @@ param 1
 param 2
 lhs 3
 lhs 4
+child 3
+child 4
+r1 3
+r1 4

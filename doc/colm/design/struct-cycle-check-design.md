@@ -131,13 +131,13 @@ and token in `Compiler::langEls`' order, each in the order it is declared.
 
 Each rejected component gives one error, at its anchor: the first place in
 that order with both ends in it. The error is at the anchor's location (its
-`ObjectField::loc`) and names one cycle: the
-anchor, then the shortest path back from the anchor's type to the anchor's
-owner inside the component, found breadth first, each node's edges tried in
-the order the edges above list them. The errors come in their anchors'
-order. Each is one line, after its location: `strong references make a
-cycle:`, a space, the steps separated by `, `, and `; declare a field or
-attribute in it weak`. Each step is:
+`ObjectField::loc`) and names one cycle: the anchor, then the shortest path
+back from the anchor's type to the anchor's owner inside the component,
+found breadth first, each node's edges tried in the order the edges above
+list them. The errors come in their anchors' order. Each is one line, after
+its location: `strong references make a cycle:`, a space, the steps
+separated by `, `, and `; declare a field or attribute in it weak`. Each
+step is:
 
 - a field: `S.F`, with `S` its struct's or context's name and `F` the
   field's;
@@ -219,9 +219,10 @@ field holds can't be held strongly in a local or a global: [#706]'s setup
 takes only a new object, `nil` or what the object holds, and refuses
 taking the parser out. So the field is made weak and keeps the parser it
 is given, which nothing else holds; once structs are freed, that needs
-another answer. The check landed before [#477]. [#777] then checked
-`make_token`'s arguments against the token's attributes, which closed that
-route.
+another answer. The check landed before [#477], which left a route the
+graph had no edge for: a `make_token` argument put into an attribute of
+another struct type. [#777] closed it, by checking `make_token`'s arguments
+against the token's attributes.
 
 ## Decided
 

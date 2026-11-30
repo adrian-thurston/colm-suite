@@ -153,6 +153,12 @@ void colm_struct_upref( struct colm_program *prg, struct colm_struct *s );
 void colm_struct_downref( struct colm_program *prg, tree_t **sp,
 		struct colm_struct *s );
 void colm_struct_add( struct colm_program *prg, struct colm_struct *item );
+
+value_t colm_value_get( struct colm_program *prg, enum TYPE type, value_t value );
+value_t colm_value_put( struct colm_program *prg, struct colm_tree **sp,
+		enum TYPE type, value_t value );
+void colm_value_release( struct colm_program *prg, struct colm_tree **sp,
+		enum TYPE type, value_t value );
 void colm_struct_delete( struct colm_program *prg, struct colm_tree **sp,
 		struct colm_struct *el );
 

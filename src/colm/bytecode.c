@@ -3137,10 +3137,8 @@ again:
 			generic_iter_t *iter = (generic_iter_t*) vm_get_plocal(exec, field);
 			struct generic_info *gi = &prg->rtd->generic_info[iter->generic_id];
 			map_el_t *map_el = (map_el_t*)iter->ref.kid;
-			tree_t *key = map_el->key;
-			if ( gi->key_type == TYPE_TREE )
-				colm_tree_upref( prg, key );
-			vm_push_value( (value_t)key );
+			value_t key = colm_value_get( prg, gi->key_type, (value_t)map_el->key );
+			vm_push_value( key );
 			break;
 		}
 		case IN_GEN_VITER_GET_CUR_R: {
@@ -4318,8 +4316,7 @@ again:
 			/* The value pushed is a reference of its own, when it is a tree,
 			 * as the value a pop gives is. */
 			value_t val = colm_struct_get_field( el, value_t, 0 );
-			if ( list->generic_info->value_type == TYPE_TREE )
-				colm_tree_upref( prg, (tree_t*) val );
+			val = colm_value_get( prg, list->generic_info->value_type, val );
 			vm_push_value( val );
 			break;
 		}
@@ -4963,6 +4960,10 @@ again:
 				struct generic_info *gi = map->generic_info;
 				struct colm_struct *el = colm_struct_new_el( prg,
 						gi->el_struct_id );
+				key = (struct_t*)colm_value_put( prg, sp,
+						gi->key_type, (value_t)key );
+				value = (struct_t*)colm_value_put( prg, sp,
+						gi->value_type, (value_t)value );
 				colm_struct_set_field( el, struct_t*, gi->el_offset, key );
 				colm_struct_set_field( el, struct_t*, 0, value );
 				if ( colm_map_insert( prg, map, colm_struct_get_addr( el,
@@ -4990,6 +4991,10 @@ again:
 				struct generic_info *gi = map->generic_info;
 				struct colm_struct *el = colm_struct_new_el( prg,
 						gi->el_struct_id );
+				key = (struct_t*)colm_value_put( prg, sp,
+						gi->key_type, (value_t)key );
+				value = (struct_t*)colm_value_put( prg, sp,
+						gi->value_type, (value_t)value );
 				colm_struct_set_field( el, struct_t*, gi->el_offset, key );
 				colm_struct_set_field( el, struct_t*, 0, value );
 				map_el_t *inserted = colm_map_insert( prg, map,
@@ -5053,14 +5058,14 @@ again:
 				if ( map_el != 0 ) {
 					struct colm_struct *el = colm_generic_el_container( prg, map_el, gen_id );
 					val = colm_struct_get_field( el, value_t, 0 );
-					if ( map->generic_info->value_type == TYPE_TREE )
-						colm_tree_upref( prg, (tree_t*)val );
+					val = colm_value_get( prg,
+							map->generic_info->value_type, val );
 					el_free( prg, sp, el );
 				}
 				vm_push_value( val );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 				break;
 			}
 			case FN_VMAP_REMOVE_WV: {
@@ -5083,13 +5088,13 @@ again:
 				if ( map_el != 0 ) {
 					struct colm_struct *el = colm_generic_el_container( prg, map_el, gen_id );
 					val = colm_struct_get_field( el, value_t, 0 );
-					if ( map->generic_info->value_type == TYPE_TREE )
-						colm_tree_upref( prg, (tree_t*)val );
+					val = colm_value_get( prg,
+							map->generic_info->value_type, val );
 				}
 				vm_push_value( val );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 
 				/* Reverse instruction. Puts back the element, if one was
 				 * removed. */
@@ -5134,8 +5139,8 @@ again:
 				map_el_t *map_el = colm_map_find( prg, map, key );
 				vm_push_tree( map_el != 0 ? prg->true_val : prg->false_val );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 				break;
 			}
 			case FN_VMAP_SET_WC:
@@ -5158,6 +5163,10 @@ again:
 				struct generic_info *gi = map->generic_info;
 				struct colm_struct *el = colm_struct_new_el( prg,
 						gi->el_struct_id );
+				key = (struct_t*)colm_value_put( prg, sp,
+						gi->key_type, (value_t)key );
+				value = (struct_t*)colm_value_put( prg, sp,
+						gi->value_type, (value_t)value );
 				colm_struct_set_field( el, struct_t*, gi->el_offset, key );
 				colm_struct_set_field( el, struct_t*, 0, value );
 
@@ -5177,8 +5186,8 @@ again:
 
 					/* Reverting, the old value's reference goes into the
 					 * reverse code. */
-					if ( !revert && gi->value_type == TYPE_TREE )
-						colm_tree_downref( prg, sp, (tree_t*)old );
+					if ( !revert )
+						colm_value_release( prg, sp, gi->value_type, old );
 				}
 
 				vm_push_tree( inserted != 0 ? prg->true_val : prg->false_val );
@@ -5221,8 +5230,8 @@ again:
 					struct colm_struct *el = colm_generic_el_container( prg, map_el, gen_id );
 					value_t cur = colm_struct_get_field( el, value_t, 0 );
 					colm_struct_set_field( el, value_t, 0, (value_t)wold );
-					if ( map->generic_info->value_type == TYPE_TREE )
-						colm_tree_downref( prg, sp, (tree_t*)cur );
+					colm_value_release( prg, sp,
+							map->generic_info->value_type, cur );
 				}
 				break;
 			}
@@ -5241,8 +5250,8 @@ again:
 	
 				vm_push_tree( result );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 				break;
 			}
 			case FN_VLIST_PUSH_TAIL_WC: {
@@ -5256,6 +5265,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_append( prg, list, value );
 
@@ -5273,6 +5284,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_append( prg, list, value );
 
@@ -5307,6 +5320,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_prepend( prg, list, value );
 
@@ -5324,6 +5339,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_prepend( prg, list, value );
 
@@ -5850,9 +5867,10 @@ again:
 
 				/* A set that replaced a value kept the old value's reference
 				 * here. */
-				if ( !inserted &&
-						prg->rtd->generic_info[gen_id].value_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, (tree_t*)wold );
+				if ( !inserted ) {
+					struct generic_info *gi = &prg->rtd->generic_info[gen_id];
+					colm_value_release( prg, sp, gi->value_type, wold );
+				}
 				break;
 			}
 

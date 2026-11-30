@@ -573,12 +573,8 @@ tree_t *colm_vmap_find( program_t *prg, map_t *map, tree_t *key )
 	if ( map_el != 0 ) {
 		struct_t *s = colm_generic_el_container( prg, map_el,
 				map->generic_info - prg->rtd->generic_info );
-		tree_t *val = colm_struct_get_field( s, tree_t*, 0 );
-
-		if ( map->generic_info->value_type == TYPE_TREE )
-			colm_tree_upref( prg, val );
-
-		return val;
+		value_t val = colm_struct_get_field( s, value_t, 0 );
+		return (tree_t*)colm_value_get( prg, map->generic_info->value_type, val );
 	}
 	return 0;
 }

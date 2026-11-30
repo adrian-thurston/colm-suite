@@ -118,6 +118,33 @@ static void weak_clear( program_t *prg, struct colm_struct *s )
 {
 }
 
+/* What a read pushes of a value that a list's or a map's element holds, or of
+ * a map element's key: a tree, counted, and anything else as it is. Nothing
+ * counts a struct on the VM stack until #668's instructions do, so a struct
+ * isn't counted here either. */
+value_t colm_value_get( program_t *prg, enum TYPE type, value_t value )
+{
+	if ( type == TYPE_TREE )
+		colm_tree_upref( prg, (tree_t*)value );
+	return value;
+}
+
+/* What an element keeps of a value or a key that the VM gives it: the same
+ * reference, moved. */
+value_t colm_value_put( program_t *prg, tree_t **sp, enum TYPE type, value_t value )
+{
+	return value;
+}
+
+/* Lets go of a value an element held, or of a key a lookup was given: a tree
+ * with its downref. As in colm_value_get(), a struct isn't released until
+ * #668's instructions count it. */
+void colm_value_release( program_t *prg, tree_t **sp, enum TYPE type, value_t value )
+{
+	if ( type == TYPE_TREE )
+		colm_tree_downref( prg, sp, (tree_t*)value );
+}
+
 /* Releases a strong reference to s. The last one frees it: s goes on the list
  * of structs to free, and the outermost downref frees what is on the list,
  * one at a time, each releasing what it holds. */

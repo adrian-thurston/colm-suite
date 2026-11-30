@@ -89,11 +89,7 @@ value_t colm_vlist_detach_tail( struct colm_program *prg, list_t *list )
 			(list->generic_info - prg->rtd->generic_info) );
 
 	value_t val = colm_struct_get_field( s, value_t, 0 );
-
-	if ( list->generic_info->value_type == TYPE_TREE )
-		colm_tree_upref( prg, (tree_t*)val );
-
-	return val;
+	return colm_value_get( prg, list->generic_info->value_type, val );
 }
 
 value_t colm_vlist_detach_head( struct colm_program *prg, list_t *list )
@@ -105,11 +101,7 @@ value_t colm_vlist_detach_head( struct colm_program *prg, list_t *list )
 			(list->generic_info - prg->rtd->generic_info) );
 
 	value_t val = colm_struct_get_field( s, value_t, 0 );
-
-	if ( list->generic_info->value_type == TYPE_TREE )
-		colm_tree_upref( prg, (tree_t*) val );
-
-	return val;
+	return colm_value_get( prg, list->generic_info->value_type, val );
 }
 
 

@@ -2415,6 +2415,13 @@ bool LangVarRef::canTakeRef( Compiler *pd, VarRefLookup &lookup ) const
 	if ( lookup.objField->type == ObjectField::InbuiltFieldType )
 		return false;
 
+	/* A weak slot, a local's, a field's or an attribute's, keeps a weak
+	 * reference, not the struct it refers to. A ref to the slot would refer
+	 * to that, so it is read onto the stack with its read instead, as a
+	 * struct in a struct's field is. */
+	if ( lookup.uniqueType->weak() )
+		return false;
+
 	/* If the var is not a local, it must be an attribute accessed
 	 * via a local and attributes. */
 	if ( lookup.inObject->type == ObjectDef::FrameType )

@@ -301,7 +301,9 @@ EXTRA_DIST = \
 	cycle13.lm \
 	cycle14.lm \
 	cycle15.lm \
+	cycle16.lm \
 	cycleweak1.lm \
+	cycleweak2.lm \
 	decl1.lm \
 	decl2.lm \
 	decl3.lm \
@@ -515,6 +517,11 @@ EXTRA_DIST = \
 	loopvar13.lm \
 	mailbox.lm \
 	maketoken1.lm \
+	maketoken2.lm \
+	maketoken3.lm \
+	maketoken4.lm \
+	maketoken5.lm \
+	maketoken6.lm \
 	maketree1.lm \
 	maketree2.lm \
 	maketree3.lm \

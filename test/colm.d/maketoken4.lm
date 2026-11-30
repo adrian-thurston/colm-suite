@@ -1,0 +1,9 @@
+# make_token can't give a token more attributes than it declares (#477).
+lex
+	token id /[a-z]+/
+	ignore /[ \n]+/
+end
+
+X: id = make_token( typeid<id>, "x", "extra" )
+##### COMP_ERR #####
+7:9: make_token gives id more attributes than it has

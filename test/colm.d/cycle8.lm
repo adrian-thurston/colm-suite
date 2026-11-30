@@ -1,6 +1,6 @@
-# A struct that a make_token argument puts into a token. The attribute it
-# goes into is weak, so the argument is the only edge back to s: a
-# make_token argument always holds its struct strongly.
+# A struct that a make_token argument puts into a token. The argument goes
+# into the attribute at its place, and counts as that attribute does: A
+# holds an s strongly, so the cycle runs through it.
 struct s
 	R: r
 end
@@ -11,7 +11,7 @@ end
 
 lex
 	token t
-		A: weak<s>
+		A: s
 	/'#'/
 	ignore /[ \n]+/
 end
@@ -19,4 +19,4 @@ end
 new S: s()
 T: t = make_token( typeid<t>, "#", S )
 ##### COMP_ERR #####
-5:2: strong references make a cycle: s.R, r.T, a make_token argument; declare a field or attribute in it weak
+5:2: strong references make a cycle: s.R, r.T, t.A; declare a field or attribute in it weak

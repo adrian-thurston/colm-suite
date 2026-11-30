@@ -5134,15 +5134,21 @@ UniqueType *LangTerm::evaluateMakeToken( Compiler *pd, CodeVect &code ) const
 	if ( numArgs < 2 )
 		error(loc) << "need at least two arguments" << endp;
 
-	/* An il holds ignored text in its children and has no text of its own,
-	 * so make_token can't make one. An id that isn't typeid<il> written out
-	 * goes unchecked. */
+	/* With its id written out as typeid<T>, make_token makes a T, which must
+	 * be a token. An il holds ignored text in its children, and a def or an
+	 * any has no text of its own either. A typeid of a type that isn't a tree
+	 * has no lang el, and evaluating it reports that. */
+	LangEl *tokenEl = 0;
 	LangExpr *idExpr = args->data[0]->expr;
 	if ( idExpr->type == LangExpr::TermType &&
 			idExpr->term->type == LangTerm::TypeIdType &&
-			idExpr->term->typeRef->uniqueType->langEl == pd->ignoreLangEl )
+			idExpr->term->typeRef->uniqueType->typeId == TYPE_TREE )
 	{
-		error(loc) << "make_token cannot make an il" << endp;
+		tokenEl = idExpr->term->typeRef->uniqueType->langEl;
+		if ( tokenEl == pd->ignoreLangEl )
+			error(loc) << "make_token cannot make an il" << endp;
+		if ( tokenEl->type == LangEl::NonTerm )
+			error(loc) << "make_token cannot make a def or any" << endp;
 	}
 
 	/* Each argument waits under the ones after it. */
@@ -5155,19 +5161,36 @@ UniqueType *LangTerm::evaluateMakeToken( Compiler *pd, CodeVect &code ) const
 			error(loc) << "first arg, id, must be an int" << endp;
 
 		if ( pe.pos() == 1 && exprUT != pd->uniqueTypeStr )
-			error(loc) << "second arg, length, must be a string" << endp;
+			error(loc) << "second arg, text, must be a string" << endp;
 
 		/* An attribute of the new token can't be given a loan. */
 		if ( pe.pos() >= 2 )
 			checkContextValue( pd, (*pe)->expr );
 
-		/* A struct or a generic put into an attribute is held strongly,
-		 * whatever the attribute's type: checkStrongCycles() counts it. */
-		if ( pe.pos() >= 2 && exprUT->ptr() ) {
-			Compiler::MakeTokenArg arg;
-			arg.loc = loc;
-			arg.ut = exprUT;
-			pd->makeTokenArgs.append( arg );
+		/* Each argument after the text goes into the attribute at its
+		 * position less two, as colm_construct_token() puts it, and must fit
+		 * it as an assignment would. A computed id can't take a struct or a
+		 * generic. So each one lands in an attribute of its own type, and
+		 * checkStrongCycles() counts it as that attribute. */
+		if ( pe.pos() >= 2 && tokenEl != 0 ) {
+			ObjectField *attr = tokenEl->objectDef == 0 ? 0 :
+					tokenEl->objectDef->findFieldNum( pe.pos() - 2 );
+			if ( attr != 0 && attr->type != ObjectField::UserFieldType )
+				attr = 0;
+
+			if ( attr == 0 ) {
+				error(loc) << "make_token gives " << tokenEl->name <<
+						" more attributes than it has" << endp;
+			}
+
+			if ( !castAssignment( pd, code, attr->typeRef->uniqueType, 0, exprUT ) ) {
+				error(loc) << "type mismatch in make_token's argument for " <<
+						tokenEl->name << "." << attr->name << endp;
+			}
+		}
+		else if ( pe.pos() >= 2 && exprUT->ptr() ) {
+			error(loc) << "make_token needs its id as typeid<T> to take a struct, "
+					"list, map or parser" << endp;
 		}
 
 		/* The rest are attributes. A value goes into one wrapped, as an
@@ -6996,14 +7019,13 @@ void Compiler::checkRestartable()
 struct CycleNode;
 
 /* A strong reference that a thing of one type can hold to a thing of another.
- * A field, an attribute and a make_token argument are places, where an error
- * can be. The rest are what the runtime holds for a list, a map, a parser or
- * an input. */
+ * A field and an attribute are places, where an error can be. The rest are
+ * what the runtime holds for a list, a map, a parser or an input. */
 struct CycleEdge
 {
 	enum Kind
 	{
-		Field, Attr, MakeToken, ListValue, MapKey, MapValue,
+		Field, Attr, ListValue, MapKey, MapValue,
 		ParserContext, ParserInput, ParserTrees, InputTrees
 	};
 
@@ -7059,8 +7081,7 @@ struct CycleGraph
 	Vector<CycleNode*> nodes;
 	Vector<CycleEdge*> edges;
 
-	/* The fields, attributes and make_token arguments, in the order an
-	 * error's place is chosen. */
+	/* The fields and attributes, in the order an error's place is chosen. */
 	Vector<CycleEdge*> places;
 
 	Vector<CycleNode*> stack;
@@ -7224,8 +7245,6 @@ static String cycleStep( CycleEdge *edge )
 			return edge->structEl->name + "." + edge->field->name;
 		case CycleEdge::Attr:
 			return edge->langEl->name + "." + edge->field->name;
-		case CycleEdge::MakeToken:
-			return "a make_token argument";
 		case CycleEdge::ListValue:
 			return "a list's value";
 		case CycleEdge::MapKey:
@@ -7249,9 +7268,9 @@ static String cycleStep( CycleEdge *edge )
  * each struct type that can hold itself through strong references alone. A
  * node is a type that can hold a struct, and an edge says a thing of one
  * type can hold one of another strongly. A component of the graph with a
- * field, an attribute or a make_token argument inside it is a cycle, given
- * one error at the first such place. A context's field that holds a context
- * is an edge but no place, so contexts that hold contexts alone make none.
+ * field or an attribute inside it is a cycle, given one error at the first
+ * such place. A context's field that holds a context is an edge but no
+ * place, so contexts that hold contexts alone make none.
  * See doc/colm/design/struct-cycle-check-design.md. */
 void Compiler::checkStrongCycles()
 {
@@ -7312,13 +7331,6 @@ void Compiler::checkStrongCycles()
 				edge->field = field;
 			}
 		}
-	}
-
-	/* What make_token puts into a token's attributes, whatever their types,
-	 * in the order the calls were compiled. */
-	for ( Vector<MakeTokenArg>::Iter arg = makeTokenArgs; arg.lte(); arg++ ) {
-		graph.addPlace( CycleEdge::MakeToken, graph.treeNode,
-				graph.typeNode( arg->ut ), arg->loc );
 	}
 
 	/* What a list, a map or a parser holds. An edge can make a generic node,

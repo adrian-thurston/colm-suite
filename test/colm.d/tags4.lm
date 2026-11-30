@@ -104,7 +104,7 @@ context tags
 			else {
 				print[ 'CLOSE \'' match_text '\' NOT IN TAG STACK\n' ]
 				# The tag is not in the tag stack so send the id as a stray close.
-				input->push( make_token( typeid<stray_close>, input->pull( match_length ) ) )
+				input->push( make_token( typeid<stray_close_id>, input->pull( match_length ) ) )
 			}
 		}
 	end

@@ -1,0 +1,13 @@
+# make_token makes a token: a def has no text of its own (#477).
+lex
+	token id /[a-z]+/
+	token eq /'='/
+	ignore /[ \n]+/
+end
+
+def assign
+	[id eq id]
+
+A: assign = make_token( typeid<assign>, "x = y" )
+##### COMP_ERR #####
+11:13: make_token cannot make a def or any

@@ -1,0 +1,18 @@
+# A make_token whose id is computed can't take a struct, a list, a map or a
+# parser: colm can't tell which attribute it goes into.
+struct s
+	N: int
+end
+
+lex
+	token t
+		A: s
+	/'#'/
+	ignore /[ \n]+/
+end
+
+Id: int = typeid<t>
+new S: s()
+T: t = make_token( Id, "#", S )
+##### COMP_ERR #####
+16:8: make_token needs its id as typeid<T> to take a struct, list, map or parser

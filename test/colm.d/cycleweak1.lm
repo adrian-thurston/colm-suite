@@ -65,7 +65,7 @@ def d7
 
 # cycle8: a make_token argument, into a weak attribute.
 struct s8
-	R: weak<r8>
+	R: r8
 end
 
 struct r8

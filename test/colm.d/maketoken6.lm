@@ -1,0 +1,9 @@
+# make_token's second argument is the token's text, a str (#477).
+lex
+	token id /[a-z]+/
+	ignore /[ \n]+/
+end
+
+X: id = make_token( typeid<id>, 3 )
+##### COMP_ERR #####
+7:9: second arg, text, must be a string

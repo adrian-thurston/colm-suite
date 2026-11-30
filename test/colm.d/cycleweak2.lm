@@ -1,0 +1,44 @@
+# A make_token argument goes into the attribute at its place, and counts as
+# that attribute does. Given to weak attributes, a list<str>, a parser and an
+# _input make no cycle, though each holds trees (#777).
+lex
+	token id /[a-z]+/
+	ignore /[ \n]+/
+end
+
+lex
+	token tl
+		A: weak<list<str>>
+	/'#'/
+
+	token tp
+		A: weak<parser<d>>
+	/'%'/
+
+	token ti
+		A: weak<_input>
+	/'@'/
+end
+
+def d
+	[id]
+
+L: list<str> = new list<str>()
+L->push_tail( "one" )
+TL: tl = make_token( typeid<tl>, "#", L )
+print( "tl ", TL.A->length, "\n" )
+
+P: parser<d> = new parser<d>()
+TP: tp = make_token( typeid<tp>, "%", P )
+send P "x" eos
+print( "tp ", TP.A->tree, "\n" )
+
+Q: parser<d> = new parser<d>()
+TI: ti = make_token( typeid<ti>, "@", Q->gets() )
+send Q "y" eos
+if ( TI.A )
+	print( "ti ", Q->tree, "\n" )
+##### EXP #####
+tl 1
+tp x
+ti y

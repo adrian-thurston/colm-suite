@@ -1,0 +1,13 @@
+# A list<str> that a make_token argument puts into a strong attribute. The
+# error is at the attribute, which declaring weak breaks the cycle (#777).
+lex
+	token t
+		A: list<str>
+	/'#'/
+	ignore /[ \n]+/
+end
+
+L: list<str> = new list<str>()
+T: t = make_token( typeid<t>, "#", L )
+##### COMP_ERR #####
+5:3: strong references make a cycle: t.A, a list's value; declare a field or attribute in it weak

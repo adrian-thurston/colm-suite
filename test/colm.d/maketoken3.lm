@@ -1,0 +1,21 @@
+# Each make_token argument after the text must fit the attribute at its
+# place, as an assignment to it would (#477).
+struct s
+	N: int
+end
+
+struct r
+	N: int
+end
+
+lex
+	token t
+		A: s
+	/'#'/
+	ignore /[ \n]+/
+end
+
+new R: r()
+T: t = make_token( typeid<t>, "#", R )
+##### COMP_ERR #####
+19:8: type mismatch in make_token's argument for t.A

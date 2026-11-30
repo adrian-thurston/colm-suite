@@ -871,6 +871,7 @@ EXTRA_DIST = \
 	weak11.lm \
 	weak12.lm \
 	weak13.lm \
+	weak14.lm \
 	while1.lm \
 	xmlac.lm \
 	yield1.lm \

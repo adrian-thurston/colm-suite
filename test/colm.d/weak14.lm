@@ -1,0 +1,103 @@
+# A loop over an attribute declared weak<list<T>> or weak<map<K, V>> walks the
+# list or the map the attribute refers to, as a loop over a strong attribute
+# does: the attribute of a tree held in a local, in a parameter, in another
+# attribute, of lhs in a reduction action, and of a production's child there,
+# named by its capture and by its position.
+lex
+	ignore /[ \n]+/
+	token x /'x'/
+end
+
+global G: list<int> = new list<int>()
+
+def inner
+	W: weak<list<int>>
+	[x]
+
+def start
+	W: weak<list<int>>
+	M: weak<map<str, int>>
+	I: inner
+	[x]
+
+def act
+	W: weak<list<int>>
+	[x]
+	{
+		lhs.W = G
+		for V: int in lhs.W
+			print "lhs [V]\n"
+	}
+
+def leaf
+	W: weak<list<int>>
+	[x]
+	{
+		lhs.W = G
+	}
+
+def outer
+	[C: leaf]
+	{
+		for V: int in lhs.C.W
+			print "child [V]\n"
+		for V: int in r1.W
+			print "r1 [V]\n"
+	}
+
+void loopParam( P: start )
+{
+	for V: int in P.W
+		print "param [V]\n"
+}
+
+L: list<int> = new list<int>()
+L->push_tail( 1 )
+L->push_tail( 2 )
+
+M: map<str, int> = new map<str, int>()
+M->insert( "a", 1 )
+M->insert( "b", 2 )
+
+T: start = parse start[ "x" ]
+T.W = L
+T.M = M
+T.I = parse inner[ "x" ]
+T.I.W = L
+
+for V: int in T.W
+	print "list [V]\n"
+for V: int in rev_list_iter( T.W )
+	print "rev list [V]\n"
+for V: int in T.M
+	print "map [V]\n"
+for K: str in map_keys( T.M )
+	print "key [K]\n"
+for V: int in T.I.W
+	print "inner [V]\n"
+
+loopParam( T )
+
+G->push_tail( 3 )
+G->push_tail( 4 )
+A: act = parse act[ "x" ]
+O: outer = parse outer[ "x" ]
+##### EXP #####
+list 1
+list 2
+rev list 2
+rev list 1
+map 1
+map 2
+key a
+key b
+inner 1
+inner 2
+param 1
+param 2
+lhs 3
+lhs 4
+child 3
+child 4
+r1 3
+r1 4

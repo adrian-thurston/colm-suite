@@ -30,6 +30,7 @@
 
 #include "internal.h"
 #include "bytecode.h"
+#include "pool.h"
 
 struct colm_tree *colm_get_global( program_t *prg, long pos )
 {
@@ -110,12 +111,96 @@ void colm_struct_upref( program_t *prg, struct colm_struct *s )
 	}
 }
 
-/* Step 1 of freeing a struct: its weak references are set to nil, so that
- * none reads it from here on. Nothing makes a weak reference yet. #670's
- * colm_weak_clear() (weak-reference-design.md) replaces this when weak
- * references are built. */
-static void weak_clear( program_t *prg, struct colm_struct *s )
+/* Puts a cell at the head of target's list. */
+static void weak_link( struct colm_weak *weak, struct colm_struct *target )
 {
+	weak->target = target;
+	weak->prev = 0;
+	weak->next = target->weak_head;
+	if ( target->weak_head != 0 )
+		target->weak_head->prev = weak;
+	target->weak_head = weak;
+}
+
+/* Takes a cell off its target's list. It points at nil after. */
+static void weak_unlink( struct colm_weak *weak )
+{
+	if ( weak->prev == 0 )
+		weak->target->weak_head = weak->next;
+	else
+		weak->prev->next = weak->next;
+
+	if ( weak->next != 0 )
+		weak->next->prev = weak->prev;
+
+	weak->target = 0;
+	weak->prev = weak->next = 0;
+}
+
+/* A new cell for target, or nil for a nil target. */
+struct colm_weak *colm_weak_new( program_t *prg, struct colm_struct *target )
+{
+	if ( target == 0 )
+		return 0;
+
+	struct colm_weak *weak = weak_allocate( prg );
+	weak_link( weak, target );
+	return weak;
+}
+
+/* The cell's target: nil if there is no cell, or its target is freed. It
+ * counts nothing. */
+struct colm_struct *colm_weak_get( struct colm_weak *weak )
+{
+	return weak != 0 ? weak->target : 0;
+}
+
+/* Points a slot at target, for a write that is never undone. A cell the slot
+ * has moves to target's list, with nothing allocated. Nil frees the slot's
+ * cell. */
+void colm_weak_set( program_t *prg, struct colm_weak **slot,
+		struct colm_struct *target )
+{
+	if ( target == 0 ) {
+		colm_weak_free( prg, *slot );
+		*slot = 0;
+	}
+	else if ( *slot == 0 ) {
+		*slot = colm_weak_new( prg, target );
+	}
+	else {
+		if ( (*slot)->target != 0 )
+			weak_unlink( *slot );
+		weak_link( *slot, target );
+	}
+}
+
+/* Frees a cell, once it is off its target's list. At exit colm_clear_heap()
+ * may have freed the target already, so while it runs a cell leaves no
+ * list. */
+void colm_weak_free( program_t *prg, struct colm_weak *weak )
+{
+	if ( weak == 0 )
+		return;
+
+	if ( !prg->clearing_heap && weak->target != 0 )
+		weak_unlink( weak );
+	weak_free( prg, weak );
+}
+
+/* Step 1 of freeing a struct: every cell that points at it points at nil from
+ * here on, so that no weak reference reads it. The cells stay their
+ * holders'. */
+void colm_weak_clear( program_t *prg, struct colm_struct *target )
+{
+	struct colm_weak *weak = target->weak_head;
+	while ( weak != 0 ) {
+		struct colm_weak *next = weak->next;
+		weak->target = 0;
+		weak->prev = weak->next = 0;
+		weak = next;
+	}
+	target->weak_head = 0;
 }
 
 /* What a read pushes of a value that a list's or a map's element holds, or of
@@ -161,7 +246,7 @@ void colm_struct_downref( program_t *prg, tree_t **sp, struct colm_struct *s )
 	if ( s->refs > 0 )
 		return;
 
-	weak_clear( prg, s );
+	colm_weak_clear( prg, s );
 	heap_unlink( prg, s );
 	s->next = prg->free_structs;
 	prg->free_structs = s;

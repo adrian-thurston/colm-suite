@@ -62,6 +62,11 @@ void location_free( program_t *prg, location_t *el );
 void location_clear( program_t *prg );
 long location_num_lost( program_t *prg );
 
+struct colm_weak *weak_allocate( program_t *prg );
+void weak_free( program_t *prg, struct colm_weak *el );
+void weak_clear( program_t *prg );
+long weak_num_lost( program_t *prg );
+
 void pool_alloc_clear( struct pool_alloc *pool_alloc );
 long pool_alloc_num_lost( struct pool_alloc *pool_alloc );
 

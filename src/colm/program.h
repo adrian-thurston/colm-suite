@@ -156,6 +156,7 @@ struct colm_program
 	struct pool_alloc parse_tree_pool;
 	struct pool_alloc head_pool;
 	struct pool_alloc location_pool;
+	struct pool_alloc weak_pool;
 
 	tree_t *true_val;
 	tree_t *false_val;

@@ -246,3 +246,23 @@ long location_num_lost( program_t *prg )
 {
 	return pool_alloc_num_lost( &prg->location_pool );
 }
+
+struct colm_weak *weak_allocate( program_t *prg )
+{
+	return (struct colm_weak*) pool_alloc_allocate( &prg->weak_pool );
+}
+
+void weak_free( program_t *prg, struct colm_weak *el )
+{
+	pool_alloc_free( &prg->weak_pool, el );
+}
+
+void weak_clear( program_t *prg )
+{
+	pool_alloc_clear( &prg->weak_pool );
+}
+
+long weak_num_lost( program_t *prg )
+{
+	return pool_alloc_num_lost( &prg->weak_pool );
+}

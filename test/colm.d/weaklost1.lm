@@ -1,0 +1,27 @@
+# A cell still allocated at exit is reported with the other pool items, as
+# lost weak. The host makes a cell that nothing frees.
+
+struct node
+	Name: str
+end
+
+int leak( N: node ) = c_leak
+
+N: node = new node()
+leak( N )
+print( "done\n" )
+##### CALL #####
+#include <colm/tree.h>
+#include <colm/bytecode.h>
+#include <colm/program.h>
+#include <colm/struct.h>
+
+value_t c_leak( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_weak_new( prg, (struct colm_struct*)a1 );
+	return 0;
+}
+##### EXP #####
+done
+##### LOST #####
+lost weak: 1

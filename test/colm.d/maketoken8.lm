@@ -1,0 +1,10 @@
+# make_token makes a token: an any has no text of its own, as a def hasn't
+# (#477).
+lex
+	token id /[a-z]+/
+	ignore /[ \n]+/
+end
+
+A: any = make_token( typeid<any>, "x" )
+##### COMP_ERR #####
+8:10: make_token cannot make a def or any

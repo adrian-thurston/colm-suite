@@ -522,6 +522,8 @@ EXTRA_DIST = \
 	maketoken4.lm \
 	maketoken5.lm \
 	maketoken6.lm \
+	maketoken7.lm \
+	maketoken8.lm \
 	maketree1.lm \
 	maketree2.lm \
 	maketree3.lm \

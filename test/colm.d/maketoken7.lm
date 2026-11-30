@@ -1,0 +1,16 @@
+# Every make_token argument is checked against its attribute, not only a
+# struct or a generic: an int can't go into a struct attribute (#477).
+struct s
+	N: int
+end
+
+lex
+	token t
+		A: s
+	/'#'/
+	ignore /[ \n]+/
+end
+
+T: t = make_token( typeid<t>, "#", 3 )
+##### COMP_ERR #####
+14:8: type mismatch in make_token's argument for t.A

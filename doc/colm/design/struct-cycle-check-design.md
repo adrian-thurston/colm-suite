@@ -290,7 +290,7 @@ For the checks it relies on: a struct read out of a tree's attribute
 through a tree of another type, from an `any`, and set as its own field,
 stops at the read with `fatal:` and exit status 1, where before [#745] it
 built the cycle (`attrtype3` in `test/colm.d`); and `maketoken2` to
-`maketoken6` refuse a `make_token` that can't fit its token ([#777]), and
+`maketoken8` refuse a `make_token` that can't fit its token ([#777]), and
 `cycleweak2` runs a weak attribute that `make_token` gives a `list<str>`, a
 parser and an `_input`.
 

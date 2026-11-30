@@ -132,9 +132,17 @@ tree is the second, so its `V` is 2. Given `x y ;`, it is 1.
 A token's attributes are set by the code that makes it. A
 xref:3_01_lex.adoc#token-actions[token action] gives them to `make_token`,
 after the text, in the order the token declares them:
-`+make_token( typeid<T>, Text, A, B )+`. `make_token` works outside a token
-action too. A token that the scanner passes to the parser itself, with no
-action, has its attributes unset.
+`+make_token( typeid<T>, Text, A, B )+`. Each must fit its attribute, as an
+assignment to it would. Colm checks them when it compiles the program: one
+that doesn't fit is an error, `type mismatch in make_token's argument for`,
+then the token and the attribute, as in `t.A`, and one past the token's last
+attribute is `make_token gives t more attributes than it has`. Colm knows
+the attributes only from an id written out as `typeid<T>`. Given an id
+another way, as in a variable, `make_token` can't take a struct, a list, a
+map or a parser:
+`make_token needs its id as typeid<T> to take a struct, list, map or parser`.
+`make_token` works outside a token action too. A token that the scanner
+passes to the parser itself, with no action, has its attributes unset.
 
 === Constructors
 

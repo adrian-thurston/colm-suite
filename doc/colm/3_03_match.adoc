@@ -340,7 +340,9 @@ its end.
 == Making trees from parts: `make_token` and `make_tree`
 
 `make_token( typeid<T>, Text )` makes a token of type `T`, whose text is the
-`str` `Text`. `+make_tree( typeid<T>, Child, ... )+` makes a tree of the def
+`str` `Text`. `T` must be a token: `make_token` of a def or of `any` is an
+error, `make_token cannot make a def or any`.
+`+make_tree( typeid<T>, Child, ... )+` makes a tree of the def
 `T`, with the children it is given, in the order of the elements of its
 production. `typeid<T>` stands for the type `T`, as
 xref:1_02_expressions.adoc#expressions[the expressions chapter] explains. Both

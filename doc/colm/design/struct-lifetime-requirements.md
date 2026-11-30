@@ -64,10 +64,7 @@ says what, and leaves how to them.
    key: a key that turned nil inside a map would break the map's order,
    and no program can write the key of an element a map holds.
 9. A weak reference can refer to any struct a strong reference can.
-10. A weak reference doesn't keep its target alive. The one exception is a
-    weak token attribute that `make_token` gives a struct: it holds the
-    struct strongly, as [#668]'s design says, so storing a strong reference
-    there doesn't make a weak one (12).
+10. A weak reference doesn't keep its target alive.
 11. Once its target is freed, a weak reference reads nil, never a dangling
     pointer. Reading or setting a field through it then stops the program,
     as it does through any nil struct.
@@ -87,8 +84,9 @@ says what, and leaves how to them.
     parser's to its context, and those that trees hold. An `any` can be
     assigned to a variable of any tree type, so a place that holds a tree,
     `str` included, can hold a tree of any type: a struct that can hold a
-    tree reaches every struct type that an attribute of a tree, or a
-    `make_token` argument, can hold. A weak reference on a path breaks it.
+    tree reaches every struct type that an attribute of a tree can hold: a
+    `make_token` argument counts as the attribute it goes into. A weak
+    reference on a path breaks it.
     Each cycle of types needs a weak reference in it: one elsewhere among
     the same types isn't enough.
     A cycle made only of contexts' fields that hold contexts is the

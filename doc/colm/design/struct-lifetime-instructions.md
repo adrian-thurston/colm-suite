@@ -65,10 +65,8 @@ that dropped the stream (15).
 
 ## Weak slots
 
-A weak slot keeps a cell ([#670]), but for a weak attribute that
-`make_token` gave a struct, which holds the struct as a strong one does
-(below). Nothing on the VM stack is weak: no expression has a weak type
-(12).
+A weak slot keeps a cell ([#670]). Nothing on the VM stack is weak: no
+expression has a weak type (12).
 
 - A read gives the cell's target, counted, or nil: `colm_weak_get()`,
   then `colm_struct_upref()`.
@@ -157,11 +155,9 @@ beside. `IN_PTRS_TO_VALS` takes none.
 - `FN_GET_LOCAL_WEAK_R` and `FN_GET_STRUCT_WEAK_R`: read a weak local or
   field as the strong ones do, and push its target, counted, or nil.
 - `FN_GET_FIELD_WEAK_R`: reads a weak attribute as `IN_GET_FIELD_PTR_R`
-  reads a strong one, but by its pointer tree's flag. A pointer tree with
-  `AF_WEAK_PTR` holds a cell ([#670]), and gives the cell's target, through
-  `colm_weak_get()`, or nil. One with `AF_STRUCT_PTR` holds the struct
-  itself, as `make_token` puts one in (below), and gives that struct.
-  Either way it counts what it pushes.
+  reads a strong one, but its pointer tree, with `AF_WEAK_PTR`, holds a
+  cell ([#670]), and gives the cell's target, through `colm_weak_get()`, or
+  nil. It counts what it pushes.
 - `FN_SET_LOCAL_WEAK_WC`, `FN_SET_STRUCT_WEAK_WC` and
   `FN_SET_FIELD_WEAK_WC`: write a weak local, field or attribute as the
   strong ones do: a local or a field with `colm_weak_set()`, and an
@@ -250,19 +246,13 @@ beside. `IN_PTRS_TO_VALS` takes none.
   `IN_PTR_TO_POINTER` for a struct and `FN_WEAK_TO_POINTER` for a weak
   one. A tree and a nil go in as they are. Today it picks by the
   argument's type.
-- A `make_token` argument goes into the slot its position gives at run
-  time, whatever its type ([#477]). So `evaluateMakeToken()` wraps it by
-  the argument's type, a struct with `IN_PTR_TO_POINTER`, and a weak
-  attribute that `make_token` gives a struct holds it strongly.
-  `FN_GET_FIELD_WEAK_R` reads such an attribute as the struct it holds
-  (above). This is an exception to (10) and (12): the attribute keeps its
-  target alive while the tree holds it, and never reads nil, as [#671]'s
-  check already counts it, since that check takes every `make_token`
-  argument as a strong reference. Colm knows the slot when it compiles the
-  call only for an id written out as `typeid<T>`. For an id computed at
-  run time, wrapping by the slot's kind would need a table of each
-  attribute's kind, which the runtime doesn't keep. So this design keeps
-  one rule for both.
+- A `make_token` argument is wrapped by its attribute's type too, as a
+  constructor's is: `LangTerm::evaluateMakeToken()` finds the attribute at
+  the argument's position, as it does to check the argument ([#777]), and
+  writes the same instructions. Its id is `typeid<T>` written out whenever
+  it takes a struct, a list, a map or a parser. An argument to one whose
+  id is computed is an `int`, a `bool`, a tree or a nil, and is wrapped by
+  its own type. Today it picks by the argument's type.
 - [#745] checks the tree's type in every instruction that reads or sets
   an attribute, against the id of the object of the type that declares
   the attribute. Each new attribute instruction checks it as the `_VAL_`
@@ -519,9 +509,8 @@ other designs' Validation, with `COLM_LEAK_CHECK` and `--valgrind` clean:
   a struct it made, lose nothing.
 - A weak reference in each place reads its target, and nil once it is
   freed. A weak parameter given a new struct reads nil.
-- A weak token attribute that `make_token` gave a struct reads that
-  struct, and still reads it once the program has dropped its other
-  references to it.
+- A weak token attribute that `make_token` gave a struct reads it, and
+  nil once the program has dropped its other references to it.
 - A loop over a weak list or map local, parameter or attribute reads its
   target's values, and stops on a nil or a freed target.
 
@@ -535,13 +524,11 @@ is built,
 weak instructions in their tables.
 
 [#456]: https://github.com/adrian-thurston/colm-suite/issues/456
-[#477]: https://github.com/adrian-thurston/colm-suite/issues/477
 [#663]: https://github.com/adrian-thurston/colm-suite/issues/663
 [#667]: https://github.com/adrian-thurston/colm-suite/issues/667
 [#668]: https://github.com/adrian-thurston/colm-suite/issues/668
 [#669]: https://github.com/adrian-thurston/colm-suite/issues/669
 [#670]: https://github.com/adrian-thurston/colm-suite/issues/670
-[#671]: https://github.com/adrian-thurston/colm-suite/issues/671
 [#710]: https://github.com/adrian-thurston/colm-suite/issues/710
 [#712]: https://github.com/adrian-thurston/colm-suite/issues/712
 [#715]: https://github.com/adrian-thurston/colm-suite/issues/715
@@ -549,3 +536,4 @@ weak instructions in their tables.
 [#743]: https://github.com/adrian-thurston/colm-suite/pull/743
 [#744]: https://github.com/adrian-thurston/colm-suite/issues/744
 [#745]: https://github.com/adrian-thurston/colm-suite/issues/745
+[#777]: https://github.com/adrian-thurston/colm-suite/issues/777

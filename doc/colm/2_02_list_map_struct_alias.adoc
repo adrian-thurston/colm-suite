@@ -255,10 +255,10 @@ A struct can't hold a struct of its own type, through a field of that type or
 through what its fields hold: a list's or a map's values, a map's keys, a
 parser's context, or a tree. An `any` can be given to a variable of any tree
 type, so a field that holds a tree, a `str` included, counts as holding every
-struct, list, map or parser that an attribute of a tree, or a `make_token`
-argument, can hold. Colm refuses such a program when it compiles. The error is
-at one of the places on the cycle, a struct's or a context's field if it has
-one, and names the places that lead back to it. The route above, with
+struct, list, map or parser that an attribute of a tree can hold. Colm refuses
+such a program when it compiles. The error is at one of the places on the
+cycle, a struct's or a context's field if it has one, and names the places
+that lead back to it. The route above, with
 `Next: stop`, gives
 `strong references make a cycle: stop.Next; declare a field or attribute in it weak`.
 
@@ -278,7 +278,9 @@ A place declared `weak<T>` refers to a value of type `T`, and doesn't count
 toward a cycle. `T` is a struct that isn't a context, or a list, map,
 parser, `_input` or `stream` type: a context object has one holder. Each
 cycle needs a weak place of its own: one elsewhere among the same types
-isn't enough.
+isn't enough. A `make_token` argument that goes into a weak attribute
+doesn't count toward a cycle either: an argument counts as the attribute it
+goes into.
 
 * It can be a struct's or a context's field, a variable, a parameter, a
   function's return type, a list's or a map's value, as in

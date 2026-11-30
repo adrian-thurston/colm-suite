@@ -30,8 +30,7 @@ another strongly.
   type, can hold a tree of any type. On main (d864f64e), a `str` field, a
   `list<str>` and an attribute of a def type all take a tree of another def
   through an `any`. A `cast` gives a def the children and attributes of
-  another, and `make_token` puts its arguments into a token's attribute
-  slots whatever their type. So trees aren't told apart.
+  another. So trees aren't told apart.
 
 ## The edges
 
@@ -45,10 +44,12 @@ Each is a strong reference. A place declared weak gives no edge, and an
 - **An attribute** of a def or a token (`ObjectField::UserFieldType` in a
   `LangEl`'s `objectDef`), from the tree node to its type's node, if a
   struct or a generic.
-- **A `make_token` argument** after the id and the text, from the tree node
-  to its type's node, if a struct or a generic
-  (`LangTerm::evaluateMakeToken()`). The slot it goes into is known only
-  when it runs, so it always counts as strong.
+- **A `make_token` argument** after the id and the text goes into the
+  attribute at its position, and must fit it, as an assignment would
+  (`LangTerm::evaluateMakeToken()`, [#777]). Colm knows the attribute only
+  for an id written out as `typeid<T>`, and an id computed another way
+  can't take a struct or a generic. So an argument gives no edge of its
+  own: its attribute's covers it, and one in a weak attribute gives none.
 - **A list**, to its value's type (`GenericType::valueUt`). **A map**, to
   its key's type (`keyUt`), then its value's (`valueUt`). A key can't be
   weak.
@@ -80,12 +81,12 @@ read or set. Every instruction that reaches an attribute is given the id
 of the object of the type that declares it, and stops the program through
 `runtime_error()` when the tree's type has another object. A tree of the
 right type keeps its own attributes in its slots, so this closes the `any`
-route. The second is [#477]'s check of `make_token`'s arguments against
-the token's attributes, which closes the other route. With both, every
-struct a program can name has its declared type. The tree node's edges
-still hold: a struct gets into a tree only through an attribute or a
-`make_token` argument, each an edge out of the tree node whatever slot the
-struct lands in.
+route. The second is the check of `make_token`'s arguments against the
+token's attributes ([#777], part of [#477]), which closes the other route.
+With both, every struct a program can name has its declared type. The tree
+node's edges still hold: a struct gets into a tree only through an
+attribute, which a `make_token` argument fills too, and each is an edge out
+of the tree node.
 
 ## What is rejected
 
@@ -96,11 +97,10 @@ are the struct types that can reach themselves through strong references.
 The tree node alone isn't rejected: a cycle that runs only through trees is
 outside [#663].
 
-Every rejected component has a field, an attribute or a `make_token`
-argument with both of its ends in it. A generic leads only to the types
-written in it, and `_input` only to the tree node, so a cycle passes a
-struct or a context the program declares, or the tree node, and each edge
-out of those is one of these.
+Every rejected component has a field or an attribute with both of its
+ends in it. A generic leads only to the types written in it, and `_input`
+only to the tree node, so a cycle passes a struct or a context the program
+declares, or the tree node, and each edge out of those is one of these.
 
 A component whose only places inside it would be contexts' fields that
 hold contexts isn't rejected ([#779]): a context with a field of its own
@@ -126,13 +126,12 @@ isn't such a field. It is rejected as before, at the first such place.
 ## The error
 
 The places are put in order: the fields of each struct in `structEls`'
-order, each in the order it is declared; the attributes of each def and
-token in `Compiler::langEls`' order, each in the order it is declared; then
-the `make_token` arguments in the order they are compiled.
+order, each in the order it is declared; then the attributes of each def
+and token in `Compiler::langEls`' order, each in the order it is declared.
 
 Each rejected component gives one error, at its anchor: the first place in
 that order with both ends in it. The error is at the anchor's location (its
-`ObjectField::loc`, or the `make_token` call's) and names one cycle: the
+`ObjectField::loc`) and names one cycle: the
 anchor, then the shortest path back from the anchor's type to the anchor's
 owner inside the component, found breadth first, each node's edges tried in
 the order the edges above list them. The errors come in their anchors'
@@ -143,7 +142,6 @@ attribute in it weak`. Each step is:
 - a field: `S.F`, with `S` its struct's or context's name and `F` the
   field's;
 - an attribute: `T.A`, with `T` its def's or token's name;
-- `a make_token argument`;
 - `a list's value`, `a map's key` or `a map's value`;
 - `a parser's context`, `a parser's input` or `a parser's trees`;
 - `an input's trees`.
@@ -152,22 +150,19 @@ A path can pass a context's field that holds a context, a step `S.F` like
 any field's, as in `b.P, a parser's context, a.B`
 (`test/colm.d/ctxcycle7.lm`).
 
-A step out of the tree node is an attribute or a `make_token` argument of
-any tree type: the tree before it can hold any tree.
+A step out of the tree node is an attribute of any tree type: the tree
+before it can hold any tree.
 
 ## Where it runs
 
 `Compiler::checkStrongCycles()` is the last thing `Compiler::compile()`
-does, after `parsePatterns()`. It needs the `make_token` arguments, known
-once `compileByteCode()` has compiled all the code:
-`LangTerm::evaluateMakeToken()` keeps each one's type and location as it
-compiles it. The passes after `compileByteCode()` refuse programs of their
-own: `collectParserEls()` a pattern whose type isn't a def, `makeParser()`
-a grammar `parse_stop` can't use, and `parsePatterns()` a pattern or a
-constructor that doesn't parse. The check comes after all of them, and
-runs only when no error came before it, so a program refused for another
-reason prints what it prints now. It reports each error with `error()`,
-then exits with status 1 once all are out.
+does, after `parsePatterns()`. The passes after `compileByteCode()` refuse
+programs of their own: `collectParserEls()` a pattern whose type isn't a
+def, `makeParser()` a grammar `parse_stop` can't use, and
+`parsePatterns()` a pattern or a constructor that doesn't parse. The check
+comes after all of them, and runs only when no error came before it, so a
+program refused for another reason prints what it prints now. It reports
+each error with `error()`, then exits with status 1 once all are out.
 
 ## Examples
 
@@ -224,9 +219,9 @@ field holds can't be held strongly in a local or a global: [#706]'s setup
 takes only a new object, `nil` or what the object holds, and refuses
 taking the parser out. So the field is made weak and keeps the parser it
 is given, which nothing else holds; once structs are freed, that needs
-another answer. The check landed before [#477], so until it does, a
-`make_token` argument put into an attribute of another struct type is a
-route the graph has no edge for.
+another answer. The check landed before [#477]. [#777] then checked
+`make_token`'s arguments against the token's attributes, which closed that
+route.
 
 ## Decided
 
@@ -266,6 +261,17 @@ route the graph has no edge for.
   contexts, such as one for each nested scope; and leaving such a field
   out of the graph altogether, which would also accept a cycle that
   passes a parser, and lean on the ownership check for parsers too.
+- **A `make_token` argument counts as the attribute it goes into**
+  ([#777]): the maintainer's answer. A `make_token` whose id is computed
+  can't take a struct or a generic. Rejected: counting every argument as
+  strong, whatever its attribute, which refused a cycle whose only place
+  was a `make_token` argument and told the program to declare a weak
+  place it had no way to; checking a computed id's arguments at run time,
+  against a table of each token's attribute types, which no program in the
+  repository would use, and which adds that table to
+  `struct colm_sections` in the installed `program.h`; and keeping the
+  edge for a computed id only, with advice to set the attribute after
+  `make_token`.
 
 ## Validation
 
@@ -283,8 +289,10 @@ as it does now.
 For the checks it relies on: a struct read out of a tree's attribute
 through a tree of another type, from an `any`, and set as its own field,
 stops at the read with `fatal:` and exit status 1, where before [#745] it
-built the cycle (`attrtype3` in `test/colm.d`); and [#477]'s cases refuse a
-`make_token` argument that doesn't fit the token's attribute.
+built the cycle (`attrtype3` in `test/colm.d`); and `maketoken2` to
+`maketoken6` refuse a `make_token` that can't fit its token ([#777]), and
+`cycleweak2` runs a weak attribute that `make_token` gives a `list<str>`, a
+parser and an `_input`.
 
 For [#779]: `ctxcycle1` and `ctxcycle2` run a context that holds its own
 type and two contexts that hold each other; `ctxcycle3` to `ctxcycle6` are
@@ -296,6 +304,7 @@ field.
 [#667]: https://github.com/adrian-thurston/colm-suite/issues/667
 [#669]: https://github.com/adrian-thurston/colm-suite/issues/669
 [#477]: https://github.com/adrian-thurston/colm-suite/issues/477
+[#777]: https://github.com/adrian-thurston/colm-suite/issues/777
 [#670]: https://github.com/adrian-thurston/colm-suite/issues/670
 [#671]: https://github.com/adrian-thurston/colm-suite/issues/671
 [#741]: https://github.com/adrian-thurston/colm-suite/pull/741

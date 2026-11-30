@@ -141,8 +141,8 @@ child of one, walks a copy that can't be written ([#711]).
 | A `ref<T>` parameter | the caller's variable: `IN_REF_FROM_REF` |
 | A loop variable | the loop's `inRefFromCur` |
 | An attribute or child of one of those, with no pointer on the way | the attribute or child: `IN_REF_FROM_QUAL_REF` or `IN_RHS_REF_FROM_QUAL_REF`, after `loadQualificationRefs()` |
-| An attribute of one of those that holds a struct, a list, a map or a parser, strong or weak | its value, read onto the stack: the attribute holds it in a pointer tree, so `canTakeRef()` refuses it, and a loop over one walks the struct itself ([#758]) |
 | A child named on its own in a case | the same, once `qualifyProdRef()` puts the switch's variable in front |
+| An attribute of one of those that holds a struct, a list, a map or a parser, strong or weak | its value, read onto the stack: the attribute holds it in a pointer tree, so `canTakeRef()` refuses it, and a loop over one walks the struct itself ([#758]) |
 | A global, a struct's field, a context's variable, an attribute or child of one, anything through a pointer | a copy the function may only read, which `checkRefCopies()` checks ([#711]) |
 | A token's `data` or `file`, `match_text` | the same kind of copy: `canTakeRef()` refuses a built-in field, so a loop over one walks a copy too, and yielding one is refused |
 | A literal or another expression | a copy the function may change |

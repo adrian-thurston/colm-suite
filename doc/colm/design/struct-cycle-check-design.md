@@ -52,9 +52,9 @@ Each is a strong reference. A place declared weak gives no edge, and an
 - **A list**, to its value's type (`GenericType::valueUt`). **A map**, to
   its key's type (`keyUt`), then its value's (`valueUt`). A key can't be
   weak.
-- **A parser**, to the struct of its tree's context (`contextIn`), if it
-  has one, then to `_input`, then to the tree node: what the runtime holds
-  for it, its context, its input and its trees.
+- **A parser**, to `_input`, then to the tree node: what the runtime holds
+  for it, its input and its trees. It holds its context strongly too, but
+  that gives no edge ([#791], [What is rejected](#what-is-rejected)).
 - **`_input`**, to the tree node, for the trees sent to it. **`stream`**
   holds no tree or struct and has none.
 
@@ -105,7 +105,7 @@ out of those is one of these.
 A component whose only places inside it would be contexts' fields that
 hold contexts isn't rejected ([#779]): a context with a field of its own
 type, as `Sub: ctx`, or two contexts that hold each other. Such a field is
-an edge, which the components and the paths take, but not a place. A
+an edge, which the components take, but not a place. A
 context object has one holder (requirements 4 and 5 of the
 [context ownership requirements](context-ownership-requirements.md)), so
 such fields alone make chains of objects, never a cycle:
@@ -119,9 +119,27 @@ such fields alone make chains of objects, never a cycle:
   gives `cannot use C: it was moved at 12:15` (`ctxcycle3`,
   `ctxcycle4`).
 
-Only a context's field or a parser's context leads to a context, so any
-other cycle through a context passes a parser, and has a place that
-isn't such a field. It is rejected as before, at the first such place.
+A parser's context isn't an edge ([#791]), though the runtime holds it
+strongly. A parser in a place that its context object reaches would have
+been given the object that holds it, and the ownership check refuses
+each way to do that (requirements 10, 12 and 13 of the [context ownership
+requirements](context-ownership-requirements.md)):
+
+- a parser that goes anywhere but a local variable takes its object with
+  it for good, so a target reached through that object can't then use it:
+  `C->X = new parser<ctx::start>( C )` gives `cannot use C: it went with
+  the parser made at 16:8` (`ctxown16`), and so do a call's target, as in
+  `X->L->push_tail( new parser<ctx::start>( X ) )` (`ctxcycle9`), and a
+  loan on the object (`ctxcycle10`);
+- a parser lent its object can't be used as a value once it is finished,
+  and a struct it was put into before then holds what isn't new, so the
+  struct can't go into the object (`ctxcycle11`);
+- an action can't name the parser it runs in, give a new parser `this` to
+  keep (`ctxcycle12`), or take a global's value out (`ctxcycle13`).
+
+So a parser and its context make chains of objects too. Only a context's
+field that holds a context then leads to a context, so a cycle that
+passes a context passes nothing else, and none is rejected.
 
 ## The error
 
@@ -145,12 +163,8 @@ attribute in it weak`. Each step is:
 - an attribute: `T.A`, with `T` its def's or token's name;
 - `a make_token argument`;
 - `a list's value`, `a map's key` or `a map's value`;
-- `a parser's context`, `a parser's input` or `a parser's trees`;
+- `a parser's input` or `a parser's trees`;
 - `an input's trees`.
-
-A path can pass a context's field that holds a context, a step `S.F` like
-any field's, as in `b.P, a parser's context, a.B`
-(`test/colm.d/ctxcycle7.lm`).
 
 A step out of the tree node is an attribute or a `make_token` argument of
 any tree type: the tree before it can hold any tree.
@@ -186,6 +200,9 @@ On main (d864f64e), the check rejects these, with:
   attribute holds: `25:3: strong references make a cycle:
   lang_object.name, lookup_id.obj; declare a field or attribute in it
   weak`
+
+Since [#791] the check accepts the second, a context holding a parser of
+its own: a parser's context is no edge.
 
 ## What changes when it lands
 
@@ -224,18 +241,30 @@ field holds can't be held strongly in a local or a global: [#706]'s setup
 takes only a new object, `nil` or what the object holds, and refuses
 taking the parser out. So the field is made weak and keeps the parser it
 is given, which nothing else holds; once structs are freed, that needs
-another answer. The check landed before [#477], so until it does, a
-`make_token` argument put into an attribute of another struct type is a
-route the graph has no edge for.
+another answer. [#791] is that answer: a parser's context is no edge, and
+those fields are strong again. The check landed before [#477], so until
+it does, a `make_token` argument put into an attribute of another struct
+type is a route the graph has no edge for.
 
 ## Decided
 
-- **A parser's reference to its context is strong.** Rejected: making it
-  weak in the runtime, which frees a context only its parser holds at
-  once, as in `+new parser<ctx::program>( new ctx() )+` in
-  `3_06_send.adoc` and `test/colm.d/accum2.lm`; and leaving it out of the
-  check, with the runtime dropping it when the parse finishes, which lets
-  a parser that never finishes leak.
+- **A parser's reference to its context is strong, and no edge**
+  ([#791]): the maintainer's answer, which revises the second decision of
+  [#779] for this edge. The ownership check keeps a parser out of every
+  place its context object reaches ([What is
+  rejected](#what-is-rejected)), so the reference makes chains of
+  objects, and a context can hold a parser of its own grammar strongly.
+  While the edge was in the graph, such a field had to be weak, and
+  nothing would keep its parser alive once references are counted.
+  Rejected: making the reference weak in the runtime, which frees a
+  context only its parser holds at once, as in
+  `+new parser<ctx::program>( new ctx() )+` in `3_06_send.adoc` and
+  `test/colm.d/accum2.lm`; leaving it out of the check with the runtime
+  dropping it when the parse finishes, which lets a parser that never
+  finishes leak; leaving out only a context's field that holds a parser
+  of its own grammar, which still refuses a struct, a list or a map in
+  the context that holds one, though the ownership check makes them as
+  safe; and keeping the edge.
 - **All trees are one node.** Rejected: telling trees apart by their
   productions and attribute types, with edges for `cast`, `make_tree`,
   `make_token` and `push_ignore`, which misses a cycle built by storing an
@@ -266,19 +295,22 @@ route the graph has no edge for.
   contexts, such as one for each nested scope; and leaving such a field
   out of the graph altogether, which would also accept a cycle that
   passes a parser, and lean on the ownership check for parsers too.
+  [#791] has since made the check lean on it for parsers, so leaving
+  such a field out would now accept nothing more.
 
 ## Validation
 
 `COMP_ERR` cases in `test/colm.d`, for the issue that implements the
 check, each with its error: a struct that holds itself through a field;
 two that hold each other; one that holds itself through a list's value,
-and one through a map's key; a context holding its own parser; a struct
-with a `str` field that a def's attribute holds; a def whose attribute is a
-`list<str>`; a struct that a `make_token` argument puts into a token; and a
-program with two cycles, giving two errors in their anchors' order. Each
-compiles and runs once a place on each of its cycles is weak. A program
-with a cycle and a pattern that doesn't parse gives the pattern's error,
-as it does now.
+and one through a map's key; a context holding its own parser, and since
+[#791] a def's attribute holding one too, refused at the attribute; a
+struct with a `str` field that a def's attribute holds; a def whose
+attribute is a `list<str>`; a struct that a `make_token` argument puts
+into a token; and a program with two cycles, giving two errors in their
+anchors' order. Each compiles and runs once a place on each of its cycles
+is weak. A program with a cycle and a pattern that doesn't parse gives the
+pattern's error, as it does now.
 
 For the checks it relies on: a struct read out of a tree's attribute
 through a tree of another type, from an `any`, and set as its own field,
@@ -287,10 +319,15 @@ built the cycle (`attrtype3` in `test/colm.d`); and [#477]'s cases refuse a
 `make_token` argument that doesn't fit the token's attribute.
 
 For [#779]: `ctxcycle1` and `ctxcycle2` run a context that holds its own
-type and two contexts that hold each other; `ctxcycle3` to `ctxcycle6` are
-refused where a move would make an object hold itself; and `ctxcycle7`, a
-cycle through a context's field and a parser, is refused at the parser's
-field.
+type and two contexts that hold each other; and `ctxcycle3` to
+`ctxcycle6` are refused where a move would make an object hold itself.
+
+For [#791]: `ctxcycle8` runs a context whose field holds, strongly, a
+parser of its own grammar, which its actions send to; `ctxcycle7`, which
+[#779] refused at the parser's field, runs a chain through a context's
+field and a parser; `cycle5` is refused at a def's attribute that holds a
+parser, through the parser's trees; and `ctxcycle9` to `ctxcycle13` are
+refused where a parser would come to be held by the object it was given.
 
 [#663]: https://github.com/adrian-thurston/colm-suite/issues/663
 [#667]: https://github.com/adrian-thurston/colm-suite/issues/667
@@ -304,3 +341,4 @@ field.
 [#745]: https://github.com/adrian-thurston/colm-suite/issues/745
 [#706]: https://github.com/adrian-thurston/colm-suite/issues/706
 [#779]: https://github.com/adrian-thurston/colm-suite/issues/779
+[#791]: https://github.com/adrian-thurston/colm-suite/issues/791

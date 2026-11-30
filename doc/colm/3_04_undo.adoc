@@ -329,13 +329,13 @@ can't be used again until it is given another object. A parser made with
 function, takes its object with it the same way. A finished parser can't be
 used as a value, nor can one lent what a parameter, `this`, a context's
 variable or a field holds, since that can't go with it. A parser in a field
-of the context gets an object of its own, as in
-`+C->Inner = new parser<ctx::inner>( new ctx() )+`. The field is declared
-`weak<parser<inner>>`: a parser holds its context, so a context can't hold a
-parser of its own types, as
-xref:2_02_list_map_struct_alias.adoc#weak[weak references] explain.
+of the context, declared as `Inner: parser<inner>`, gets an object of its
+own, as in `+C->Inner = new parser<ctx::inner>( new ctx() )+`.
 `+C->X = new parser<ctx::start>( C )+` doesn't compile: the parser takes `C`
-with it, and `C` can't then be used to store it.
+with it, and `C` can't then be used to store it. So no parser comes to hold
+the object that holds it, and a context can hold a parser of its own
+grammar, as xref:2_02_list_map_struct_alias.adoc#weak[the weak references
+section] explains.
 
 Putting a context object that a local variable holds into another variable,
 or into a field of another context object, or returning it, moves it: the

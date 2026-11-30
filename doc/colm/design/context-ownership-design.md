@@ -238,6 +238,12 @@ Then, on `P`:
   declared in (`compileStmtList()`), end the lend: nothing can send to the
   old parser.
 
+`checkStrongCycles()` counts on this: it gives a parser's context no edge
+([#791]). `C->X = new parser<ctx::start>( C )` is refused at the target
+(`ctxown16`), as are a call's target and a loan on the object reached
+through `C` (`ctxcycle9`, `ctxcycle10`), and a struct given a parser lent
+`C` can't go into `C` (`ctxcycle11`).
+
 ### The running context
 
 While the running context is lent, in a parse's items or between
@@ -896,3 +902,4 @@ In `test/colm.d`.
 [#772]: https://github.com/adrian-thurston/colm-suite/issues/772
 [#773]: https://github.com/adrian-thurston/colm-suite/issues/773
 [#779]: https://github.com/adrian-thurston/colm-suite/issues/779
+[#791]: https://github.com/adrian-thurston/colm-suite/issues/791

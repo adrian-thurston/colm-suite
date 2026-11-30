@@ -116,6 +116,9 @@ checks it.
     return, or is made where no variable holds it, `C` goes with it for
     good: a local can't be used again until it is given another object, and
     an object that a field, a parameter or `this` holds can't go (5).
+    With 12 and 13, this keeps a parser out of every place that the object
+    it was given reaches, so the struct cycle check doesn't count a parser's
+    reference to its context ([#791]).
 
 ### Functions
 
@@ -226,3 +229,4 @@ checks it.
 [#757]: https://github.com/adrian-thurston/colm-suite/issues/757
 [#767]: https://github.com/adrian-thurston/colm-suite/issues/767
 [#779]: https://github.com/adrian-thurston/colm-suite/issues/779
+[#791]: https://github.com/adrian-thurston/colm-suite/issues/791

@@ -1412,9 +1412,12 @@ void Compiler::initListFunctions( GenericType *gen )
 
 void Compiler::initListFieldVal( GenericType *gen, const char *name, int offset )
 {
-	/* Make the type ref and create the field. */
+	/* Make the type ref and create the field. A weak value reads as its
+	 * target, so the field has the target's type. */
+	TypeRef *valueTr = gen->valueUt->weak() ?
+			TypeRef::cons( internal, gen->valueUt->readType() ) : gen->valueTr;
 	ObjectField *el = ObjectField::cons( internal,
-			ObjectField::InbuiltOffType, gen->valueTr, name );
+			ObjectField::InbuiltOffType, valueTr, name );
 
 	/* A list's ends are its values. Nothing sets them, or writes through
 	 * them: a program pops and pushes. */

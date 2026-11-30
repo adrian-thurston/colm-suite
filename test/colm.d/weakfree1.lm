@@ -1,0 +1,128 @@
+# A weak reference in each place reads its target while it lives, and nil
+# once it is freed. No instruction counts a struct reference yet (#668), so
+# the host counts the program's reference to the target by hand, as
+# structfree1 does, and drop() frees it.
+
+lex
+	token id
+		Owner: weak<node>
+		/[a-z]+/
+	ignore /[ \n]+/
+end
+
+def item
+	Owner: weak<node>
+	[id]
+
+struct node
+	Name: str
+	Parent: weak<node>
+end
+
+global G: weak<node>
+
+int hold( N: node ) = c_hold
+int drop( N: node ) = c_drop
+
+str nameOf( N: node )
+{
+	if ( N )
+		return N->Name
+	return "nil"
+}
+
+weak<node> same( W: weak<node> )
+{
+	return W
+}
+
+# A parameter reads its target, then nil once the target is freed while the
+# function runs.
+str during( W: weak<node>, N: node )
+{
+	Before: str = nameOf( W )
+	drop( N )
+	return "param [Before] [nameOf( W )]"
+}
+
+# A weak result whose target is freed before the return reads nil.
+weak<node> freedBefore( W: weak<node>, N: node )
+{
+	drop( N )
+	return W
+}
+
+N: node = new node()
+N->Name = "n"
+hold( N )
+
+C: node = new node()
+C->Name = "c"
+C->Parent = N
+
+W: weak<node> = N
+G = N
+
+L: list<weak<node>> = new list<weak<node>>()
+L->push_tail( N )
+
+M: map<str, weak<node>> = new map<str, weak<node>>()
+M->insert( "n", N )
+
+parse I: item[ "x" ]
+I.Owner = N
+T: id = cons id( N ) [ "t" ]
+
+print( "field ", nameOf( C->Parent ), " local ", nameOf( W ), " global ", nameOf( G ),
+		" return ", nameOf( same( N ) ), "\n" )
+print( "list ", nameOf( L->head ), " map ", nameOf( M->find( "n" ) ),
+		" attribute ", nameOf( I.Owner ), " cons ", nameOf( T.Owner ), "\n" )
+
+drop( N )
+N = nil
+
+print( "field ", nameOf( C->Parent ), " local ", nameOf( W ), " global ", nameOf( G ),
+		" return ", nameOf( same( W ) ), "\n" )
+print( "list ", nameOf( L->head ), " map ", nameOf( M->find( "n" ) ),
+		" attribute ", nameOf( I.Owner ), " cons ", nameOf( T.Owner ), "\n" )
+for X: node in L
+	print( "list loop ", nameOf( X ), "\n" )
+for Y: node in M
+	print( "map loop ", nameOf( Y ), "\n" )
+
+P: node = new node()
+P->Name = "p"
+hold( P )
+print( during( P, P ), "\n" )
+
+Q: node = new node()
+Q->Name = "q"
+hold( Q )
+print( "freed return ", nameOf( freedBefore( Q, Q ) ), "\n" )
+Q = nil
+##### CALL #####
+#include <colm/tree.h>
+#include <colm/bytecode.h>
+#include <colm/program.h>
+#include <colm/struct.h>
+
+value_t c_hold( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_upref( prg, (struct colm_struct*)a1 );
+	return 0;
+}
+
+value_t c_drop( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_downref( prg, sp, (struct colm_struct*)a1 );
+	return 0;
+}
+##### EXP #####
+field n local n global n return n
+list n map n attribute n cons n
+field nil local nil global nil return nil
+list nil map nil attribute nil cons nil
+list loop nil
+map loop nil
+param p nil
+freed return nil

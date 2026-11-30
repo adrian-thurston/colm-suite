@@ -1,0 +1,39 @@
+# A loop over a weak list whose target is freed stops the program, as a loop
+# over a nil list does, with "for loop over a nil list" on standard error.
+# As in weakfree1, the host counts the program's reference to the list.
+
+int hold( L: list<int> ) = c_hold
+int drop( L: list<int> ) = c_drop
+
+L: list<int> = new list<int>()
+L->push_tail( 1 )
+hold( L )
+W: weak<list<int>> = L
+for V: int in W
+	print( "before ", V, "\n" )
+drop( L )
+L = nil
+for V: int in W
+	print( "after ", V, "\n" )
+print( "not reached\n" )
+##### CALL #####
+#include <colm/tree.h>
+#include <colm/bytecode.h>
+#include <colm/program.h>
+#include <colm/struct.h>
+
+value_t c_hold( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_upref( prg, (struct colm_struct*)a1 );
+	return 0;
+}
+
+value_t c_drop( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_downref( prg, sp, (struct colm_struct*)a1 );
+	return 0;
+}
+##### EXP #####
+before 1
+##### EXIT #####
+1

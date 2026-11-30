@@ -148,6 +148,8 @@ struct struct_el_info
 	long trees_len;
 	short *structs;
 	long structs_len;
+	short *weaks;
+	long weaks_len;
 };
 
 struct prod_info
@@ -164,6 +166,7 @@ struct prod_info
 
 /* Must match the LocalType enum. */
 #define LI_Tree 1
+#define LI_Weak 3
 
 struct local_info
 {

@@ -1361,6 +1361,36 @@ short *Compiler::makeStructs( ObjectDef *objectDef, int &numStructs )
 	return structs;
 }
 
+/* The fields that keep a weak reference's cell. An element of a list or a map
+ * of weak values keeps one as its value. */
+short *Compiler::makeWeaks( ObjectDef *objectDef, int &numWeaks )
+{
+	numWeaks = 0;
+	for ( FieldList::Iter of = objectDef->fieldList; of.lte(); of++ ) {
+		if ( of->value->exists() ) {
+			UniqueType *ut = of->value->typeRef->resolveType( this );
+			if ( ut->weak() )
+				numWeaks += 1;
+		}
+	}
+
+	short *weaks = new short[numWeaks];
+	memset( weaks, 0, sizeof(short) * numWeaks );
+
+	short pos = 0;
+	for ( FieldList::Iter of = objectDef->fieldList; of.lte(); of++ ) {
+		if ( of->value->exists() ) {
+			UniqueType *ut = of->value->typeRef->resolveType( this );
+			if ( ut->weak() ) {
+				weaks[pos] = of->value->offset;
+				pos += 1;
+			}
+		}
+	}
+
+	return weaks;
+}
+
 /* Whether sel is a list's or a map's element. Until #668's instructions count
  * what a list or a map holds, nothing counts an element's struct value or
  * key, so an element lists no structs to release. #668's implementation
@@ -1578,6 +1608,11 @@ void Compiler::makeRuntimeData()
 					sel->structDef->objectDef, structsLen );
 			runtimeData->sel_info[i].structs_len = structsLen;
 		}
+
+		/* An element owns its cell, so its weak value is listed. */
+		int weaksLen;
+		runtimeData->sel_info[i].weaks = makeWeaks( sel->structDef->objectDef, weaksLen );
+		runtimeData->sel_info[i].weaks_len = weaksLen;
 	}
 
 	/*

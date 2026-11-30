@@ -1,0 +1,116 @@
+# Backing up over a weak write gives the slot back its old cell: it reads its
+# old target, or nil if that target was freed in between. A write the parser
+# never backs up over keeps its old cell in the reverse code until the parser
+# is freed, past a commit point too: no run loses a cell.
+
+struct node
+	Name: str
+end
+
+int hold( N: node ) = c_hold
+int drop( N: node ) = c_drop
+
+str nameOf( N: node )
+{
+	if ( N )
+		return N->Name
+	return "nil"
+}
+
+global W: weak<node>
+global B: node
+global F: node
+global L: list<weak<node>>
+global M: map<str, weak<node>>
+
+lex
+	token x /'x'/
+	token y /'y'/
+	token z /'z'/
+	token c /'c'/
+	ignore /[ \n]+/
+end
+
+# The parser tries the first form, which rejects, then the second.
+def keep
+	[x]
+	{
+		W = B
+		L->push_tail( B )
+		M->set( "k", B )
+		reject
+	}
+|	[x]
+
+def lose
+	[y]
+	{
+		W = B
+		drop( F )
+		reject
+	}
+|	[y]
+
+def stay
+	[z]
+	{
+		W = B
+		L->pop_head()
+		M->set( "k", nil )
+	}
+
+def committed
+	[c] commit
+	{
+		W = F
+	}
+
+def start
+	[committed stay]
+
+B = new node()
+B->Name = "b"
+F = new node()
+F->Name = "a"
+W = F
+L = new list<weak<node>>()
+L->push_tail( F )
+M = new map<str, weak<node>>()
+M->insert( "k", F )
+
+parse K: keep[ "x" ]
+print( "keep ", nameOf( W ), " ", L->length, " ", nameOf( M->find( "k" ) ), "\n" )
+
+F = new node()
+F->Name = "f"
+hold( F )
+W = F
+parse O: lose[ "y" ]
+F = nil
+print( "lose ", nameOf( W ), "\n" )
+
+F = new node()
+F->Name = "g"
+parse S: start[ "c z" ]
+print( "stay ", nameOf( W ), " ", L->length, " ", nameOf( M->find( "k" ) ), "\n" )
+##### CALL #####
+#include <colm/tree.h>
+#include <colm/bytecode.h>
+#include <colm/program.h>
+#include <colm/struct.h>
+
+value_t c_hold( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_upref( prg, (struct colm_struct*)a1 );
+	return 0;
+}
+
+value_t c_drop( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_downref( prg, sp, (struct colm_struct*)a1 );
+	return 0;
+}
+##### EXP #####
+keep a 1 a
+lose nil
+stay b 0 nil

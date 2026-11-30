@@ -418,7 +418,14 @@ UniqueType *LangVarRef::loadField( Compiler *pd, CodeVect &code,
 
 	UniqueType *elUT = el->typeRef->uniqueType;
 
-	if ( elUT->ptr() || elUT->scalar() || elUT->weak() ) {
+	if ( elUT->weak() ) {
+		/* A weak slot is read for its target, whether a write follows or
+		 * not: a struct is only read on the way to a write. */
+		assert( el->inGetWeakR != FN_NONE );
+		code.append( IN_FN );
+		code.append( el->inGetWeakR );
+	}
+	else if ( elUT->ptr() || elUT->scalar() ) {
 		if ( forWriting ) {
 			/* The instruction, depends on whether or not we are reverting. */
 			if ( pd->revertOn && revert )
@@ -2298,7 +2305,18 @@ void LangVarRef::setField( Compiler *pd, CodeVect &code,
 	 * struct, list or map field replaces a pointer, which isn't released as
 	 * a tree. */
 	UniqueType *destUT = el->typeRef->uniqueType;
-	if ( destUT->ptr() || destUT->scalar() || destUT->weak() ) {
+	if ( destUT->weak() ) {
+		code.append( IN_FN );
+		if ( pd->revertOn && revert ) {
+			assert( el->inSetWeakWV != FN_NONE );
+			code.append( el->inSetWeakWV );
+		}
+		else {
+			assert( el->inSetWeakWC != FN_NONE );
+			code.append( el->inSetWeakWC );
+		}
+	}
+	else if ( destUT->ptr() || destUT->scalar() ) {
 		if ( pd->revertOn && revert )
 			code.append( el->inSetValWV );
 		else
@@ -2612,6 +2630,8 @@ static Compiler::ExprWord::Kind exprWordKind( Compiler *pd, UniqueType *ut )
 		return Compiler::ExprWord::Tree;
 	if ( ut->ptr() )
 		return Compiler::ExprWord::Struct;
+	if ( ut->weak() )
+		return Compiler::ExprWord::Weak;
 	return Compiler::ExprWord::Value;
 }
 
@@ -2672,6 +2692,10 @@ static void exprWordPop( Compiler::ExprWord *word, CodeVect &code )
 		case Compiler::ExprWord::Parser:
 			/* A struct pops with IN_POP_PTR once structs are counted. */
 			code.append( IN_POP_VAL );
+			break;
+		case Compiler::ExprWord::Weak:
+			code.append( IN_FN );
+			code.append( FN_POP_WEAK );
 			break;
 		case Compiler::ExprWord::Plain:
 			code.append( IN_POP_N_WORDS );
@@ -2928,9 +2952,17 @@ ObjectField **LangVarRef::evaluateArgs( Compiler *pd, CodeVect &code,
 			size += 1;
 
 			if ( area ) {
-				code.append( IN_STASH_ARG );
-				code.appendHalf( pos );
-				code.appendHalf( 1 );
+				/* A weak parameter gets a cell of its own for its target. */
+				if ( paramUT->weak() ) {
+					code.append( IN_FN );
+					code.append( FN_STASH_ARG_WEAK );
+					code.appendHalf( pos );
+				}
+				else {
+					code.append( IN_STASH_ARG );
+					code.appendHalf( pos );
+					code.appendHalf( 1 );
+				}
 				topExprArea( pd )->slots[pos] = exprWordKind( pd, paramUT );
 			}
 			else {
@@ -3418,8 +3450,16 @@ UniqueType *LangVarRef::evaluateCall( Compiler *pd, CodeVect &code, CallArgVect 
 		popExprWords( pd, words );
 	}
 
-	if ( func != 0 && !func->inHost )
-		code.append( IN_LOAD_RETVAL );
+	/* A weak result is a cell, read and freed once the callee's frame is
+	 * gone. */
+	if ( func != 0 && !func->inHost ) {
+		if ( lookup.uniqueType->weak() ) {
+			code.append( IN_FN );
+			code.append( FN_LOAD_RETVAL_WEAK );
+		}
+		else
+			code.append( IN_LOAD_RETVAL );
+	}
 
 	/* Return the type to the expression. A weak result is read as its
 	 * target. */
@@ -3886,8 +3926,20 @@ UniqueType *LangTerm::evaluateConstruct( Compiler *pd, CodeVect &code ) const
 			checkContextValue( pd, fieldInit->expr );
 
 			/* A value goes into an attribute wrapped, as an assignment
-			 * stores it. */
-			if ( fieldInit->exprUT->ptr() || fieldInit->exprUT->scalar() ) {
+			 * stores it: into a weak attribute, with a cell. The attribute
+			 * is found as assignFieldArgs() finds it. */
+			UniqueType *consUT = typeRef->uniqueType;
+			ObjectField *attr = consUT->typeId == TYPE_TREE &&
+					consUT->objectDef() != 0 ?
+					consUT->objectDef()->findFieldNum( pi.pos() ) : 0;
+			if ( attr != 0 && attr->typeRef->uniqueType->weak() &&
+					fieldInit->exprUT->ptr() )
+			{
+				code.append( IN_FN );
+				code.append( FN_WEAK_TO_POINTER );
+				pushExprWord( pd, Compiler::ExprWord::Tree );
+			}
+			else if ( fieldInit->exprUT->ptr() || fieldInit->exprUT->scalar() ) {
 				code.append( IN_VAL_TO_POINTER );
 				pushExprWord( pd, Compiler::ExprWord::Tree );
 			}
@@ -5899,7 +5951,15 @@ void LangStmt::compile( Compiler *pd, CodeVect &code ) const
 					error(loc) << "return value wrong type" << endp;
 			}
 
-			code.append( IN_SAVE_RET );
+			/* A function that returns weak<T> saves a cell for its result. */
+			if ( pd->curFunction != 0 &&
+					pd->curFunction->typeRef->uniqueType->weak() )
+			{
+				code.append( IN_FN );
+				code.append( FN_SAVE_RET_WEAK );
+			}
+			else
+				code.append( IN_SAVE_RET );
 
 			/* The loop cleanup code. */
 			if ( pd->unwindCode.length() > 0 )
@@ -6056,6 +6116,10 @@ void Compiler::findLocals( ObjectDef *localFrame, CodeBlock *block )
 			if ( ut->tree() ) {
 				int depth = el->scope->depth();
 				locals.append( LocalLoc( LT_Tree, depth, el->offset ) );
+			}
+			else if ( ut->weak() ) {
+				int depth = el->scope->depth();
+				locals.append( LocalLoc( LT_Weak, depth, el->offset ) );
 			}
 		}
 	}
@@ -6291,6 +6355,8 @@ void ObjectField::initField()
 			inGetValWC  =  IN_GET_LOCAL_VAL_R;
 			inGetValWV  =  IN_GET_LOCAL_VAL_R;
 			inSetValWC  =  IN_SET_LOCAL_VAL_WC;
+			inGetWeakR  =  FN_GET_LOCAL_WEAK_R;
+			inSetWeakWC =  FN_SET_LOCAL_WEAK_WC;
 			break;
 
 		case ParamRefType:
@@ -6312,6 +6378,9 @@ void ObjectField::initField()
 			//inGetValWV;
 			inSetValWC = IN_SET_FIELD_VAL_WC;
 			inSetValWV = IN_SET_FIELD_VAL_WV;
+			inGetWeakR  = FN_GET_FIELD_WEAK_R;
+			inSetWeakWC = FN_SET_FIELD_WEAK_WC;
+			inSetWeakWV = FN_SET_FIELD_WEAK_WV;
 			break;
 
 		case GenericElementType:
@@ -6327,6 +6396,9 @@ void ObjectField::initField()
 			inGetValWV = IN_GET_STRUCT_VAL_R;
 			inSetValWC = IN_SET_STRUCT_VAL_WC;
 			inSetValWV = IN_SET_STRUCT_VAL_WV;
+			inGetWeakR  = FN_GET_STRUCT_WEAK_R;
+			inSetWeakWC = FN_SET_STRUCT_WEAK_WC;
+			inSetWeakWV = FN_SET_STRUCT_WEAK_WV;
 			break;
 
 		case RhsNameType:
@@ -6580,7 +6652,12 @@ void Compiler::compileFunction( Function *func, CodeVect &code )
 	{
 		/* Push the return value. */
 		code.append( IN_LOAD_NIL );
-		code.append( IN_SAVE_RET );
+		if ( func->typeRef != 0 && func->typeRef->uniqueType->weak() ) {
+			code.append( IN_FN );
+			code.append( FN_SAVE_RET_WEAK );
+		}
+		else
+			code.append( IN_SAVE_RET );
 	}
 
 	/* Compute the jump distance for the return jumps. */

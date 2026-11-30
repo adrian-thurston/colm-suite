@@ -1,0 +1,61 @@
+# A weak argument's cell, made as the argument is passed, is freed when the
+# call is never made: an exit in a later argument, or the teardown of a user
+# iterator suspended at a yield in one. The run's leak check shows it.
+
+lex
+	token id /[a-z]+/
+	ignore /[ \n]+/
+end
+
+def item
+	[id*]
+
+struct node
+	Name: str
+end
+
+int f( W: weak<node>, I: int )
+{
+	return 0
+}
+
+int stop()
+{
+	exit( 0 )
+	return 1
+}
+
+int each_id( T: item )
+{
+	for I: id in T
+		yield I
+	return 1
+}
+
+iter each( T: item, N: node )
+{
+	f( N, each_id( T ) )
+}
+
+A: str = argv->pop()
+N: node = new node()
+N->Name = "n"
+if ( A == "exit" ) {
+	f( N, stop() )
+}
+else {
+	parse P: item[ "a b" ]
+	for I: id in each( P, N ) {
+		print( "got ", I, "\n" )
+		break
+	}
+}
+print( "done\n" )
+##### ARGS #####
+exit
+##### EXP #####
+##### ARGS #####
+yield
+##### EXP #####
+got a 
+done

@@ -253,7 +253,7 @@ key, so `find( "fish" )` gives 0, and `contains( "fish" )` gives 0.
 
 A struct can't hold a struct of its own type, through a field of that type or
 through what its fields hold: a list's or a map's values, a map's keys, a
-parser's context, or a tree. An `any` can be given to a variable of any tree
+parser's trees, or a tree. An `any` can be given to a variable of any tree
 type, so a field that holds a tree, a `str` included, counts as holding every
 struct, list, map or parser that an attribute of a tree can hold. Colm refuses
 such a program when it compiles. The error is at one of the places on the
@@ -270,9 +270,19 @@ chapter] says, so such objects make a chain, never a cycle. Putting an
 object into a variable of itself, or of an object it holds, as
 `+C->Sub = C+` and `+C->Sub->Sub = C+` would, moves `C` before the target
 reaches through it, and colm refuses the target with
-`cannot use C: it was moved at`, then the place of the move. A cycle that
-passes anything else as well, such as a parser, is refused as any other,
-and its error is never at such a variable, which can't be weak.
+`cannot use C: it was moved at`, then the place of the move.
+
+A context can hold a parser of its own grammar too, as in
+`Inner: parser<inner>`, though a parser holds the object it is given.
+That isn't refused either, nor is any other cycle that passes a parser's
+context, as through a struct or a list that a context holds. No parser
+comes to be held by its own object: one that goes into a context's
+variable takes its object with it for good, so
+`+C->Inner = new parser<ctx::inner>( C )+` gives
+`cannot use C: it went with the parser made at`, then the place of the
+`new`, as xref:3_04_undo.adoc#context-lending[lending a context object]
+says. Such a parser gets an object of its own, as in
+`+C->Inner = new parser<ctx::inner>( new ctx() )+`.
 
 A place declared `weak<T>` refers to a value of type `T`, and doesn't count
 toward a cycle. `T` is a struct that isn't a context, or a list, map,
@@ -291,8 +301,6 @@ goes into.
   be weak either.
 * It reads as its value, or `nil`, and takes a `T` or `nil`. A loop over a
   list or a map of weak values has a `T` variable.
-* A parser holds its context, so a context can't hold a parser of its own
-  types: declare the field `weak<parser<T>>`.
 
 For now colm frees a struct only when the program ends, so a weak place reads
 as the value it was last given, or `nil`.

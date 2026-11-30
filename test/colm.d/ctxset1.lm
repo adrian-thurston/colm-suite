@@ -1,6 +1,5 @@
 # What can go into a context object, and reading the object, in place,
-# after its parse. Inner is weak: a parser holds its context, so a context
-# can't hold a parser of its own types strongly.
+# after its parse.
 
 struct rec
 	N: int
@@ -13,7 +12,7 @@ context ctx
 	M: map<str, int>
 	R: rec
 	Recs: list<rec>
-	Inner: weak<parser<words>>
+	Inner: parser<words>
 
 	lex
 		token wid /[a-z]+/

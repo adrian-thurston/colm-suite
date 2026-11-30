@@ -1,0 +1,24 @@
+# A parser's action can't put a global's list into its context object, which
+# the program could then give the parser, making a cycle: the parser, its
+# object, the list, the parser.
+context ctx
+	L: list<parser<ctx::start>>
+
+	lex
+		token id /[a-z]+/
+		ignore /space+/
+	end
+
+	def start
+		[id*]
+		{
+			L = G
+		}
+end
+
+global G: list<parser<ctx::start>> = new list<parser<ctx::start>>()
+P: parser<ctx::start> = new parser<ctx::start>( new ctx() )
+G->push_tail( P )
+send P "a b" eos
+##### COMP_ERR #####
+15:8: cannot take G, a global, out in an action of a restartable parser: keep the data in a context

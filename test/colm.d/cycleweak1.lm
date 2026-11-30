@@ -41,11 +41,13 @@ struct n4
 	M: weak<map<n4, int>>
 end
 
-# cycle5: a context's own parser.
+# cycle5: a context's own parser, and an attribute that holds one. Only
+# the attribute is weak: the context's variable makes no cycle.
 context ctx5
-	P: weak<parser<ctx5::start>>
+	P: parser<ctx5::start>
 
 	def start
+		Q: weak<parser<ctx5::start>>
 		[id*]
 end
 
@@ -129,7 +131,9 @@ print( "n4 ", X4->M->length, "\n" )
 C5: ctx5 = new ctx5()
 C5->P = new parser<ctx5::start>( new ctx5() )
 parse S5: ctx5::start( C5 )[ "a b" ]
-print( "ctx5 ", S5, "\n" )
+S5.Q = C5->P
+if ( S5.Q )
+	print( "ctx5 ", S5, " Q\n" )
 
 parse D6: d6[ "x" ]
 S6: s6 = new s6()
@@ -181,7 +185,7 @@ n1 1
 a2 2
 n3 1
 n4 0
-ctx5 a b
+ctx5 a b Q
 d6 six
 d7 1
 t8 eight

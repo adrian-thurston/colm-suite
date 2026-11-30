@@ -1,18 +1,52 @@
-# A cycle that passes a parser is refused, though a context's variable is on
-# it: a's B holds a b, whose P holds a parser, which holds an a. The error is
-# at b.P, which can be weak, not at a.B, which can't.
+# A context's variable can hold a parser of another context's grammar, and
+# that context a variable of the first: a's B holds a b, whose P holds a
+# parser, which holds an a. A parser in a variable gets an a of its own, so
+# the objects make a chain, X, X->B, the parser, its a, not a cycle. A parse
+# given X->B lends X, and its actions send to the parser.
 context a
+	N: int
 	B: b
 
+	lex
+		token w /[a-z]+/
+		ignore /[ \n]+/
+	end
+
+	def item
+		[w]
+		{
+			N = N + 1
+		}
+
 	def sa
-		[]
+		[item*]
 end
 
 context b
 	P: parser<a::sa>
 
+	lex
+		token v /[a-z]+/
+		ignore /[ \n]+/
+	end
+
+	def vitem
+		[v]
+		{
+			send P [" " $r1]
+		}
+
 	def sb
-		[]
+		[vitem*]
+		{
+			send P [] eos
+		}
 end
-##### COMP_ERR #####
-12:2: strong references make a cycle: b.P, a parser's context, a.B; declare a field or attribute in it weak
+
+X: a = new a()
+X->B = new b()
+X->B->P = new parser<a::sa>( new a() )
+parse S: b::sb( X->B )[ "p q r" ]
+print( S, ":", X->B->P->tree, "\n" )
+##### EXP #####
+p q r: p q r

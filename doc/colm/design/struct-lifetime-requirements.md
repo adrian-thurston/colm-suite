@@ -81,7 +81,7 @@ says what, and leaves how to them.
     rejects, at compile time, a struct type that can reach itself through
     strong references alone. Every strong reference counts: struct fields, a
     list's values, a map's keys and values, the runtime's own, such as a
-    parser's to its context, and those that trees hold. An `any` can be
+    parser's to its input, and those that trees hold. An `any` can be
     assigned to a variable of any tree type, so a place that holds a tree,
     `str` included, can hold a tree of any type: a struct that can hold a
     tree reaches every struct type that an attribute of a tree can hold: a
@@ -94,17 +94,22 @@ says what, and leaves how to them.
     5 of the [context ownership
     requirements](context-ownership-requirements.md)), so such fields make
     chains of objects, never a cycle, and colm accepts them.
+    A parser's reference to its context is the other exception ([#791]): a
+    parser that goes anywhere but a local variable takes its object with it
+    for good (requirement 10 there), so no parser comes to be held by the
+    object it was given, and colm doesn't count the reference.
 
     This rejects a struct type that holds its own type through a strong
     field, as a singly linked list does, or through a list, as a node with a
-    `list` of its children does, a context that holds a parser of its own,
-    which holds the context, and a tree whose attribute holds a `list<str>`.
-    In this repository that is `doc/colm/code/struct_route.lm`
+    `list` of its children does, and a tree whose attribute holds a
+    `list<str>`. In this repository that is `doc/colm/code/struct_route.lm`
     (`Next: stop`), `lang_object` in `grammar/c++/c++.lm` and `lookup1.lm`,
-    `foo` in `pointer1.lm`, the parser a context's field holds in
-    `accumbt2.lm`, `ctxset1.lm`, `ntrejbt5.lm`, `undofrag2.lm` and
-    `undofrag3.lm`, and the attribute in `globread2.lm` and `refcopy13.lm`,
-    all in `test/colm.d`, which change when the check lands.
+    `foo` in `pointer1.lm`, and the attribute in `globread2.lm` and
+    `refcopy13.lm`, all in `test/colm.d`, which change when the check lands.
+    The check rejected a context that holds a parser of its own too, until
+    [#791]: the parser a context's field holds in `accumbt2.lm`,
+    `ctxset1.lm`, `ntrejbt5.lm`, `undofrag2.lm` and `undofrag3.lm` was made
+    weak, and is strong again.
 15. Apart from what 14 rejects, and a program that names something `weak`,
     the keyword a weak reference is declared with ([#670]), a program that
     compiles today still compiles, and prints the same output, but for one
@@ -167,3 +172,4 @@ clean:
 [#670]: https://github.com/adrian-thurston/colm-suite/issues/670
 [#671]: https://github.com/adrian-thurston/colm-suite/issues/671
 [#779]: https://github.com/adrian-thurston/colm-suite/issues/779
+[#791]: https://github.com/adrian-thurston/colm-suite/issues/791

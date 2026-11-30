@@ -2420,7 +2420,12 @@ bool LangVarRef::canTakeRef( Compiler *pd, VarRefLookup &lookup ) const
 	if ( lookup.inObject->type == ObjectDef::FrameType )
 		canTake = true;
 	else if ( isLocalRef() ) {
-		if ( lookup.lastPtrInQual < 0 && ! lookup.uniqueType->ptr() ) 
+		/* An attribute that holds a struct, a list, a map or a parser, strong
+		 * or weak, holds it in a pointer tree. A ref to the attribute would
+		 * refer to that tree, not to what it holds, so it is read onto the
+		 * stack instead. */
+		if ( lookup.lastPtrInQual < 0 && ! lookup.uniqueType->ptr() &&
+				! lookup.uniqueType->weak() )
 			canTake = true;
 	}
 

@@ -1,0 +1,21 @@
+# X->L->push_tail( new parser<ctx::start>( X ) ) would put into X a parser
+# that holds X, a cycle. The parser goes into a list, so it takes X with it
+# for good, and the call's target, which reaches the list through X, can't
+# use X.
+context ctx
+	L: list<parser<ctx::start>>
+
+	lex
+		token id /[a-z]+/
+		ignore /space+/
+	end
+
+	def start
+		[id*]
+end
+
+X: ctx = new ctx()
+X->L = new list<parser<ctx::start>>()
+X->L->push_tail( new parser<ctx::start>( X ) )
+##### COMP_ERR #####
+19:1: cannot use X: it went with the parser made at 19:18

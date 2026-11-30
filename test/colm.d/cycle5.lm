@@ -1,4 +1,8 @@
-# A context that holds a parser of its own: the parser holds its context.
+# A context that holds a parser of its own, and a def whose attribute holds
+# one too. The parser's context makes no cycle: a parser in a context's
+# variable can't hold the object that holds it (ctxcycle9 to ctxcycle13).
+# But a parser holds its trees, so the attribute makes one, and the error is
+# at the attribute, not at the context's variable.
 context ctx
 	P: parser<ctx::start>
 
@@ -8,7 +12,8 @@ context ctx
 	end
 
 	def start
+		Q: parser<ctx::start>
 		[id*]
 end
 ##### COMP_ERR #####
-3:2: strong references make a cycle: ctx.P, a parser's context; declare a field or attribute in it weak
+15:3: strong references make a cycle: start.Q, a parser's trees; declare a field or attribute in it weak

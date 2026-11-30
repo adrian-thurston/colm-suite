@@ -1,7 +1,7 @@
 # A parser given the object that holds it (#756): it takes C with it for
 # good, so the store through C can't follow.
 context ctx
-	X: weak<parser<ctx::start>>
+	X: parser<ctx::start>
 
 	lex
 		token id /[a-z]+/

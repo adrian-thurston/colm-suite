@@ -3,11 +3,10 @@
 # its action pushed onto, and send again, which would make it back up over
 # the push onto the empty list. A parser that goes into a field takes its
 # object with it for good, so C can't be used again: the store into C->Inner
-# doesn't compile (#756). Inner is weak: a parser holds its context, so a
-# context can't hold a parser of its own types strongly.
+# doesn't compile (#756).
 context ctx
 	L: list<str>
-	Inner: weak<parser<ctx::inner>>
+	Inner: parser<ctx::inner>
 
 	lex
 		ignore /[ \t]+/
@@ -43,4 +42,4 @@ print( "before\n" )
 parse S: ctx::start( C )[ "a b c" ]
 print( S, "\n" )
 ##### COMP_ERR #####
-41:1: cannot use C: it went with the parser made at 41:12
+40:1: cannot use C: it went with the parser made at 40:12

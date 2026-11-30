@@ -1,0 +1,27 @@
+# A parser lent C, put into a struct, then the struct put into C once the
+# parser is finished, would make a cycle: C, the struct, the parser, C. The
+# struct holds what isn't new, so it can't go into C.
+struct rec
+	P: parser<ctx::start>
+end
+
+context ctx
+	R: rec
+
+	lex
+		token id /[a-z]+/
+		ignore /space+/
+	end
+
+	def start
+		[id*]
+end
+
+C: ctx = new ctx()
+P: parser<ctx::start> = new parser<ctx::start>( C )
+F: rec = new rec()
+F->P = P
+send P "a b" eos
+C->R = F
+##### COMP_ERR #####
+25:8: only a new object, nil, what C holds or a variable used only through -> since its new can go into C

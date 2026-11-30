@@ -1,0 +1,34 @@
+# A context's variable holds a parser of its own grammar, strongly. The
+# parser holds the object it is given, a new one, so the objects make a
+# chain, C, the parser, its object, not a cycle. The parse's actions send to
+# the parser, and finish it, and the program reads its tree after the parse.
+context ctx
+	Inner: parser<ctx::words>
+
+	lex
+		token id /[a-z]+/
+		ignore /space+/
+	end
+
+	def words
+		[id*]
+
+	def item
+		[id]
+		{
+			send Inner [" " $r1]
+		}
+
+	def start
+		[item*]
+		{
+			send Inner [] eos
+		}
+end
+
+C: ctx = new ctx()
+C->Inner = new parser<ctx::words>( new ctx() )
+parse S: ctx::start( C )[ "a b c" ]
+print( S, ":", C->Inner->tree, "\n" )
+##### EXP #####
+a b c: a b c

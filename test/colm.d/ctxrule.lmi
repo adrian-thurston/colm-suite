@@ -11,7 +11,7 @@ context ctx
 	T: w
 	M: map<str, rec>
 	Recs: list<rec>
-	Inner: weak<accum<inner>>
+	Inner: accum<inner>
 
 	lex
 		token w /[a-z]+/

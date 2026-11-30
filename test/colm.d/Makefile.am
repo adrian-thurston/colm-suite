@@ -99,6 +99,12 @@ EXTRA_DIST = \
 	ctxcycle5.lm \
 	ctxcycle6.lm \
 	ctxcycle7.lm \
+	ctxcycle8.lm \
+	ctxcycle9.lm \
+	ctxcycle10.lm \
+	ctxcycle11.lm \
+	ctxcycle12.lm \
+	ctxcycle13.lm \
 	ctxgram1.lm \
 	ctxgram2.lm \
 	ctxgram3.lm \

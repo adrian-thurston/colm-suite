@@ -1,0 +1,25 @@
+# R->P = new parser<ctx::start>( C ), with R a loan on C, would put into C a
+# parser that holds C, a cycle. The parser takes C with it for good, which
+# ends the loan, so the target can't use R.
+struct rec
+	P: parser<ctx::start>
+end
+
+context ctx
+	R: rec
+
+	lex
+		token id /[a-z]+/
+		ignore /space+/
+	end
+
+	def start
+		[id*]
+end
+
+C: ctx = new ctx()
+C->R = new rec()
+R: rec = C->R
+R->P = new parser<ctx::start>( C )
+##### COMP_ERR #####
+23:1: cannot use R: it is a loan on C, which went with the parser made at 23:8

@@ -6998,13 +6998,14 @@ struct CycleNode;
 /* A strong reference that a thing of one type can hold to a thing of another.
  * A field, an attribute and a make_token argument are places, where an error
  * can be. The rest are what the runtime holds for a list, a map, a parser or
- * an input. */
+ * an input. A parser holds its context strongly too, but that is no edge:
+ * see checkStrongCycles(). */
 struct CycleEdge
 {
 	enum Kind
 	{
 		Field, Attr, MakeToken, ListValue, MapKey, MapValue,
-		ParserContext, ParserInput, ParserTrees, InputTrees
+		ParserInput, ParserTrees, InputTrees
 	};
 
 	CycleEdge( Kind kind, CycleNode *from, CycleNode *to )
@@ -7232,8 +7233,6 @@ static String cycleStep( CycleEdge *edge )
 			return "a map's key";
 		case CycleEdge::MapValue:
 			return "a map's value";
-		case CycleEdge::ParserContext:
-			return "a parser's context";
 		case CycleEdge::ParserInput:
 			return "a parser's input";
 		case CycleEdge::ParserTrees:
@@ -7252,7 +7251,10 @@ static String cycleStep( CycleEdge *edge )
  * field, an attribute or a make_token argument inside it is a cycle, given
  * one error at the first such place. A context's field that holds a context
  * is an edge but no place, so contexts that hold contexts alone make none.
- * See doc/colm/design/struct-cycle-check-design.md. */
+ * A parser's context is no edge at all: the ownership check never lets a
+ * parser be put where the object it was given reaches it, so a parser and
+ * its context make chains of objects too. So no cycle that passes a context
+ * is reported. See doc/colm/design/struct-cycle-check-design.md. */
 void Compiler::checkStrongCycles()
 {
 	CycleGraph graph;
@@ -7273,10 +7275,10 @@ void Compiler::checkStrongCycles()
 			CycleNode *to = graph.typeNode( ut );
 
 			/* A field that holds a context object, which only a context's
-			 * can, is no place, though a path can pass it. Nothing moves an
-			 * object out of a field, and a local put into a place reached
-			 * through it is refused, since noteMove() comes before the
-			 * target is used. So such fields alone make chains of objects. */
+			 * can, is no place. Nothing moves an object out of a field, and
+			 * a local put into a place reached through it is refused, since
+			 * noteMove() comes before the target is used. So such fields
+			 * alone make chains of objects. */
 			bool context = ut->typeId == TYPE_STRUCT &&
 					ut->structEl->structDef->isContext;
 			CycleEdge *edge = context ?
@@ -7321,8 +7323,9 @@ void Compiler::checkStrongCycles()
 				graph.typeNode( arg->ut ), arg->loc );
 	}
 
-	/* What a list, a map or a parser holds. An edge can make a generic node,
-	 * as for a list<list<node>>, so the walk goes on over the nodes it adds. */
+	/* What a list, a map or a parser holds, but a parser's context (above).
+	 * An edge can make a generic node, as for a list<list<node>>, so the walk
+	 * goes on over the nodes it adds. */
 	for ( long n = 0; n < graph.nodes.length(); n++ ) {
 		CycleNode *from = graph.nodes[n];
 		GenericType *generic = from->generic;
@@ -7340,17 +7343,11 @@ void Compiler::checkStrongCycles()
 				graph.addEdge( CycleEdge::MapValue, from,
 						graph.typeNode( generic->valueUt ) );
 				break;
-			case GEN_PARSER: {
-				StructDef *context = generic->elUt->langEl->contextIn;
-				if ( context != 0 ) {
-					graph.addEdge( CycleEdge::ParserContext, from,
-							graph.structNode( context->structEl ) );
-				}
+			case GEN_PARSER:
 				graph.addEdge( CycleEdge::ParserInput, from,
 						graph.structNode( inputSel ) );
 				graph.addEdge( CycleEdge::ParserTrees, from, graph.treeNode );
 				break;
-			}
 		}
 	}
 

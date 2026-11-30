@@ -1,0 +1,26 @@
+# A token action can't give a new parser its own context object to keep in
+# one of the context's variables, which would make a cycle: the parse lends
+# the object for the action, so it can't go with the parser.
+context ctx
+	Inner: parser<ctx::words>
+
+	lex
+		token id /[a-z]+/
+		{
+			Inner = new parser<ctx::words>( this )
+			input->push( make_token( typeid<id>, input->pull( match_length ) ) )
+		}
+		ignore /space+/
+	end
+
+	def words
+		[id*]
+
+	def start
+		[id*]
+end
+
+C: ctx = new ctx()
+parse S: ctx::start( C )[ "a b c" ]
+##### COMP_ERR #####
+10:36: cannot move this: the parse lends it for the action

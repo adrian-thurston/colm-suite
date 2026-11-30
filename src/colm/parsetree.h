@@ -160,7 +160,8 @@ enum BuiltinMachine
 /* Must match the LI defines in pdarun.h. */
 enum LocalType
 {
-	LT_Tree = 1
+	LT_Tree = 1,
+	LT_Weak = 3
 };
 
 struct LocalLoc
@@ -2494,6 +2495,9 @@ struct ObjectField
 		inGetValWV( IN_HALT ),
 		inSetValWC( IN_HALT ),
 		inSetValWV( IN_HALT ),
+		inGetWeakR( FN_NONE ),
+		inSetWeakWC( FN_NONE ),
+		inSetWeakWV( FN_NONE ),
 		iterImpl( 0 )
 	{}
 
@@ -2598,6 +2602,11 @@ struct ObjectField
 	code_t inGetValWV;
 	code_t inSetValWC;
 	code_t inSetValWV;
+
+	/* A weak slot's instructions, FN_ codes written after IN_FN. */
+	code_t inGetWeakR;
+	code_t inSetWeakWC;
+	code_t inSetWeakWV;
 
 	IterImpl *iterImpl;
 

@@ -547,6 +547,9 @@ map_el_t *colm_map_insert( program_t *prg, map_t *map, map_el_t *map_el )
 	return map_insert_el( prg, map, map_el, 0 );
 }
 
+/* Inserts key with value, each as the element keeps it. For a map of weak
+ * values the value is a cell, which colm_value_put() or colm_weak_new()
+ * makes, where colm_vmap_find() gives the cell's target. */
 map_el_t *colm_vmap_insert( program_t *prg, map_t *map, struct_t *key, struct_t *value )
 {
 	struct colm_struct *s = colm_struct_new_el( prg, map->generic_info->el_struct_id );
@@ -573,12 +576,8 @@ tree_t *colm_vmap_find( program_t *prg, map_t *map, tree_t *key )
 	if ( map_el != 0 ) {
 		struct_t *s = colm_generic_el_container( prg, map_el,
 				map->generic_info - prg->rtd->generic_info );
-		tree_t *val = colm_struct_get_field( s, tree_t*, 0 );
-
-		if ( map->generic_info->value_type == TYPE_TREE )
-			colm_tree_upref( prg, val );
-
-		return val;
+		value_t val = colm_struct_get_field( s, value_t, 0 );
+		return (tree_t*)colm_value_get( prg, map->generic_info->value_type, val );
 	}
 	return 0;
 }

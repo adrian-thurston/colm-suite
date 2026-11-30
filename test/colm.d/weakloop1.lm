@@ -1,0 +1,65 @@
+# A loop over a weak list or map reads its target's values, whether the weak
+# reference is a tree's attribute (#758), a local, a parameter or a struct's
+# field, and over a map's keys too.
+
+lex
+	ignore /[ \n]+/
+	token x /'x'/
+end
+
+def start
+	W: weak<list<int>>
+	M: weak<map<str, int>>
+	[x]
+
+struct holder
+	W: weak<list<int>>
+end
+
+int each( P: weak<list<int>> )
+{
+	for V: int in P
+		print( "param ", V, "\n" )
+	return 0
+}
+
+L: list<int> = new list<int>()
+L->push_tail( 1 )
+L->push_tail( 2 )
+M: map<str, int> = new map<str, int>()
+M->insert( "a", 1 )
+M->insert( "b", 2 )
+
+T: start = parse start[ "x" ]
+T.W = L
+T.M = M
+for V: int in T.W
+	print( "attr ", V, "\n" )
+for V: int in T.M
+	print( "map attr ", V, "\n" )
+for K: str in map_keys( T.M )
+	print( "key ", K, "\n" )
+
+WL: weak<list<int>> = L
+for V: int in WL
+	print( "local ", V, "\n" )
+
+each( L )
+
+H: holder = new holder()
+H->W = L
+for V: int in H->W
+	print( "field ", V, "\n" )
+##### EXP #####
+attr 1
+attr 2
+map attr 1
+map attr 2
+key a
+key b
+local 1
+local 2
+param 1
+param 2
+field 1
+field 2

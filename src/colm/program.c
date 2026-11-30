@@ -188,6 +188,7 @@ program_t *colm_new_program( struct colm_sections *rtd )
 	init_pool_alloc( &prg->parse_tree_pool, sizeof(parse_tree_t) );
 	init_pool_alloc( &prg->head_pool, sizeof(head_t) );
 	init_pool_alloc( &prg->location_pool, sizeof(location_t) );
+	init_pool_alloc( &prg->weak_pool, sizeof(struct colm_weak) );
 
 	prg->true_val = (tree_t*) 1;
 	prg->false_val = (tree_t*) 0;
@@ -299,6 +300,7 @@ int colm_delete_program( program_t *prg )
 		long parse_tree_lost = parse_tree_num_lost( &prg->parse_tree_pool );
 		long head_lost = head_num_lost( prg );
 		long location_lost = location_num_lost( prg );
+		long weak_lost = weak_num_lost( prg );
 
 		if ( kid_lost )
 			message( "warning: lost kids: %ld\n", kid_lost );
@@ -314,6 +316,9 @@ int colm_delete_program( program_t *prg )
 
 		if ( location_lost )
 			message( "warning: lost locations: %ld\n", location_lost );
+
+		if ( weak_lost )
+			message( "warning: lost weak: %ld\n", weak_lost );
 	}
 
 	kid_clear( prg );
@@ -321,6 +326,7 @@ int colm_delete_program( program_t *prg )
 	head_clear( prg );
 	parse_tree_clear( &prg->parse_tree_pool );
 	location_clear( prg );
+	weak_clear( prg );
 
 	struct run_buf *rb = prg->alloc_run_buf;
 	while ( rb != 0 ) {

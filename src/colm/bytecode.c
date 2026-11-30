@@ -739,6 +739,12 @@ static void release_locals( program_t *prg, tree_t **sp, tree_t **frame,
 			tree_t *tree = o >= FR_AA ? call_args[o - FR_AA] : frame[o];
 			colm_tree_downref( prg, sp, tree );
 		}
+		else if ( fi->locals[i].type == LI_Weak ) {
+			long o = fi->locals[i].offset;
+			debug( prg, REALM_BYTECODE, "local weak free: %ld\n", o );
+			tree_t *weak = o >= FR_AA ? call_args[o - FR_AA] : frame[o];
+			colm_weak_free( prg, (struct colm_weak*)weak );
+		}
 	}
 }
 
@@ -3137,10 +3143,8 @@ again:
 			generic_iter_t *iter = (generic_iter_t*) vm_get_plocal(exec, field);
 			struct generic_info *gi = &prg->rtd->generic_info[iter->generic_id];
 			map_el_t *map_el = (map_el_t*)iter->ref.kid;
-			tree_t *key = map_el->key;
-			if ( gi->key_type == TYPE_TREE )
-				colm_tree_upref( prg, key );
-			vm_push_value( (value_t)key );
+			value_t key = colm_value_get( prg, gi->key_type, (value_t)map_el->key );
+			vm_push_value( key );
 			break;
 		}
 		case IN_GEN_VITER_GET_CUR_R: {
@@ -4318,8 +4322,7 @@ again:
 			/* The value pushed is a reference of its own, when it is a tree,
 			 * as the value a pop gives is. */
 			value_t val = colm_struct_get_field( el, value_t, 0 );
-			if ( list->generic_info->value_type == TYPE_TREE )
-				colm_tree_upref( prg, (tree_t*) val );
+			val = colm_value_get( prg, list->generic_info->value_type, val );
 			vm_push_value( val );
 			break;
 		}
@@ -4945,6 +4948,220 @@ again:
 			}
 
 
+			/* A weak reference's slot keeps a cell (weak-reference-design.md).
+			 * None of these counts the struct it pushes or releases the one
+			 * it pops: nothing on the VM stack is counted until #668's
+			 * instructions are. */
+			case FN_GET_LOCAL_WEAK_R: {
+				short field;
+				read_half( field );
+
+				debug( prg, REALM_BYTECODE, "FN_GET_LOCAL_WEAK_R %hd\n", field );
+
+				struct colm_weak *weak =
+						(struct colm_weak*)vm_get_local( exec, field );
+				vm_push_struct( colm_weak_get( weak ) );
+				break;
+			}
+			case FN_SET_LOCAL_WEAK_WC: {
+				short field;
+				read_half( field );
+
+				debug( prg, REALM_BYTECODE, "FN_SET_LOCAL_WEAK_WC %hd\n", field );
+
+				struct_t *target = vm_pop_struct();
+				struct colm_weak **slot =
+						(struct colm_weak**)vm_get_plocal( exec, field );
+				colm_weak_set( prg, slot, target );
+				break;
+			}
+			case FN_GET_STRUCT_WEAK_R: {
+				short field;
+				read_half( field );
+
+				debug( prg, REALM_BYTECODE, "FN_GET_STRUCT_WEAK_R %hd\n", field );
+
+				struct_t *obj = vm_pop_struct();
+				if ( obj == 0 )
+					runtime_error( prg, "reading a field of a nil struct" );
+				struct colm_weak *weak = colm_struct_get_field( obj,
+						struct colm_weak*, field );
+				vm_push_struct( colm_weak_get( weak ) );
+				break;
+			}
+			case FN_SET_STRUCT_WEAK_WC: {
+				short field;
+				read_half( field );
+
+				debug( prg, REALM_BYTECODE, "FN_SET_STRUCT_WEAK_WC %hd\n", field );
+
+				struct_t *obj = vm_pop_struct();
+				struct_t *target = vm_pop_struct();
+				if ( obj == 0 )
+					runtime_error( prg, "setting a field of a nil struct" );
+				colm_weak_set( prg, colm_struct_get_addr( obj,
+						struct colm_weak**, field ), target );
+				break;
+			}
+			case FN_SET_STRUCT_WEAK_WV: {
+				short field;
+				read_half( field );
+
+				debug( prg, REALM_BYTECODE, "FN_SET_STRUCT_WEAK_WV %hd\n", field );
+
+				struct_t *obj = vm_pop_struct();
+				struct_t *target = vm_pop_struct();
+				if ( obj == 0 )
+					runtime_error( prg, "setting a field of a nil struct" );
+
+				/* The field gets a new cell. The old one goes to the reverse
+				 * code, still on its target's list. */
+				struct colm_weak *prev = colm_struct_get_field( obj,
+						struct colm_weak*, field );
+				colm_struct_set_field( obj, struct colm_weak*, field,
+						colm_weak_new( prg, target ) );
+
+				rcode_code( exec, IN_FN );
+				rcode_code( exec, FN_SET_STRUCT_WEAK_BKT );
+				rcode_half( exec, field );
+				rcode_word( exec, (word_t)prev );
+				rcode_unit_term( exec );
+				break;
+			}
+			case FN_SET_STRUCT_WEAK_BKT: {
+				short field;
+				word_t wprev;
+				read_half( field );
+				read_word( wprev );
+
+				debug( prg, REALM_BYTECODE, "FN_SET_STRUCT_WEAK_BKT %hd\n", field );
+
+				/* The old cell goes back. It reads nil if its target was freed
+				 * since. */
+				struct_t *obj = vm_pop_struct();
+				struct colm_weak *cur = colm_struct_get_field( obj,
+						struct colm_weak*, field );
+				colm_struct_set_field( obj, struct colm_weak*, field,
+						(struct colm_weak*)wprev );
+				colm_weak_free( prg, cur );
+				break;
+			}
+			case FN_GET_FIELD_WEAK_R: {
+				short field;
+				half_t obj_id;
+				read_half( field );
+				read_half( obj_id );
+
+				debug( prg, REALM_BYTECODE, "FN_GET_FIELD_WEAK_R %d\n", field );
+
+				tree_t *obj = vm_pop_tree();
+				if ( obj == 0 )
+					runtime_error( prg, "reading an attribute of a nil tree" );
+				check_attr_type( prg, obj, obj_id,
+						"reading an attribute of a tree of another type" );
+				colm_tree_downref( prg, sp, obj );
+
+				/* A pointer tree with AF_WEAK_PTR holds a cell. One that
+				 * make_token made holds the struct itself. */
+				tree_t *pointer = colm_tree_get_field( obj, field );
+				struct_t *target = 0;
+				if ( pointer != 0 ) {
+					value_t value = colm_get_pointer_val( pointer );
+					if ( pointer->flags & AF_WEAK_PTR )
+						target = colm_weak_get( (struct colm_weak*)value );
+					else
+						target = (struct_t*)value;
+				}
+				vm_push_struct( target );
+				break;
+			}
+			case FN_SET_FIELD_WEAK_WC:
+			case FN_SET_FIELD_WEAK_WV: {
+				int revert = c == FN_SET_FIELD_WEAK_WV;
+				short field;
+				half_t obj_id;
+				read_half( field );
+				read_half( obj_id );
+
+				debug( prg, REALM_BYTECODE, "FN_SET_FIELD_WEAK %d %d\n",
+						revert, field );
+
+				tree_t *obj = vm_pop_tree();
+				struct_t *target = vm_pop_struct();
+				if ( obj == 0 )
+					runtime_error( prg, "setting an attribute of a nil tree" );
+				check_attr_type( prg, obj, obj_id,
+						"setting an attribute of a tree of another type" );
+				colm_tree_downref( prg, sp, obj );
+
+				tree_t *pointer = colm_construct_weak_pointer( prg, target );
+				colm_tree_upref( prg, pointer );
+
+				tree_t *prev = colm_tree_get_field( obj, field );
+				colm_tree_set_field( prg, obj, field, pointer );
+
+				if ( revert ) {
+					/* As in IN_SET_FIELD_VAL_WV: the old pointer tree goes to
+					 * the reverse code, and its cell with it. */
+					rcode_code( exec, IN_SET_FIELD_TREE_BKT );
+					rcode_half( exec, field );
+					rcode_word( exec, (word_t)prev );
+					rcode_unit_term( exec );
+				}
+				else {
+					colm_tree_downref( prg, sp, prev );
+				}
+				break;
+			}
+			case FN_WEAK_TO_POINTER: {
+				debug( prg, REALM_BYTECODE, "FN_WEAK_TO_POINTER\n" );
+
+				/* As IN_VAL_TO_POINTER, for a weak attribute that a
+				 * constructor sets. */
+				struct_t *target = vm_pop_struct();
+				tree_t *pointer = colm_construct_weak_pointer( prg, target );
+				colm_tree_upref( prg, pointer );
+				vm_push_tree( pointer );
+				break;
+			}
+			case FN_STASH_ARG_WEAK: {
+				half_t pos;
+				read_half( pos );
+
+				debug( prg, REALM_BYTECODE, "FN_STASH_ARG_WEAK %hd\n", pos );
+
+				struct_t *target = vm_pop_struct();
+				struct colm_weak *weak = colm_weak_new( prg, target );
+				((value_t*)exec->call_args)[pos] = (value_t)weak;
+				break;
+			}
+			case FN_SAVE_RET_WEAK: {
+				debug( prg, REALM_BYTECODE, "FN_SAVE_RET_WEAK\n" );
+
+				struct_t *target = vm_pop_struct();
+				vm_set_local( exec, FR_RV, (tree_t*)colm_weak_new( prg, target ) );
+				break;
+			}
+			case FN_LOAD_RETVAL_WEAK: {
+				debug( prg, REALM_BYTECODE, "FN_LOAD_RETVAL_WEAK\n" );
+
+				/* The callee's frame is gone by now, so a target that only
+				 * its locals held is freed, and reads nil. */
+				struct colm_weak *weak = (struct colm_weak*)exec->ret_val;
+				exec->ret_val = 0;
+				vm_push_struct( colm_weak_get( weak ) );
+				colm_weak_free( prg, weak );
+				break;
+			}
+			case FN_POP_WEAK: {
+				debug( prg, REALM_BYTECODE, "FN_POP_WEAK\n" );
+
+				/* A weak argument's cell, in the slots of a call never made. */
+				struct colm_weak *weak = (struct colm_weak*)vm_pop_value();
+				colm_weak_free( prg, weak );
+				break;
+			}
+
 			case FN_VMAP_INSERT_WC: {
 				debug_decl( short, gen_id );
 				debug_read_half( gen_id );
@@ -4963,6 +5180,10 @@ again:
 				struct generic_info *gi = map->generic_info;
 				struct colm_struct *el = colm_struct_new_el( prg,
 						gi->el_struct_id );
+				key = (struct_t*)colm_value_put( prg, sp,
+						gi->key_type, (value_t)key );
+				value = (struct_t*)colm_value_put( prg, sp,
+						gi->value_type, (value_t)value );
 				colm_struct_set_field( el, struct_t*, gi->el_offset, key );
 				colm_struct_set_field( el, struct_t*, 0, value );
 				if ( colm_map_insert( prg, map, colm_struct_get_addr( el,
@@ -4990,6 +5211,10 @@ again:
 				struct generic_info *gi = map->generic_info;
 				struct colm_struct *el = colm_struct_new_el( prg,
 						gi->el_struct_id );
+				key = (struct_t*)colm_value_put( prg, sp,
+						gi->key_type, (value_t)key );
+				value = (struct_t*)colm_value_put( prg, sp,
+						gi->value_type, (value_t)value );
 				colm_struct_set_field( el, struct_t*, gi->el_offset, key );
 				colm_struct_set_field( el, struct_t*, 0, value );
 				map_el_t *inserted = colm_map_insert( prg, map,
@@ -5053,14 +5278,14 @@ again:
 				if ( map_el != 0 ) {
 					struct colm_struct *el = colm_generic_el_container( prg, map_el, gen_id );
 					val = colm_struct_get_field( el, value_t, 0 );
-					if ( map->generic_info->value_type == TYPE_TREE )
-						colm_tree_upref( prg, (tree_t*)val );
+					val = colm_value_get( prg,
+							map->generic_info->value_type, val );
 					el_free( prg, sp, el );
 				}
 				vm_push_value( val );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 				break;
 			}
 			case FN_VMAP_REMOVE_WV: {
@@ -5083,13 +5308,13 @@ again:
 				if ( map_el != 0 ) {
 					struct colm_struct *el = colm_generic_el_container( prg, map_el, gen_id );
 					val = colm_struct_get_field( el, value_t, 0 );
-					if ( map->generic_info->value_type == TYPE_TREE )
-						colm_tree_upref( prg, (tree_t*)val );
+					val = colm_value_get( prg,
+							map->generic_info->value_type, val );
 				}
 				vm_push_value( val );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 
 				/* Reverse instruction. Puts back the element, if one was
 				 * removed. */
@@ -5134,8 +5359,8 @@ again:
 				map_el_t *map_el = colm_map_find( prg, map, key );
 				vm_push_tree( map_el != 0 ? prg->true_val : prg->false_val );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 				break;
 			}
 			case FN_VMAP_SET_WC:
@@ -5158,6 +5383,10 @@ again:
 				struct generic_info *gi = map->generic_info;
 				struct colm_struct *el = colm_struct_new_el( prg,
 						gi->el_struct_id );
+				key = (struct_t*)colm_value_put( prg, sp,
+						gi->key_type, (value_t)key );
+				value = (struct_t*)colm_value_put( prg, sp,
+						gi->value_type, (value_t)value );
 				colm_struct_set_field( el, struct_t*, gi->el_offset, key );
 				colm_struct_set_field( el, struct_t*, 0, value );
 
@@ -5177,8 +5406,8 @@ again:
 
 					/* Reverting, the old value's reference goes into the
 					 * reverse code. */
-					if ( !revert && gi->value_type == TYPE_TREE )
-						colm_tree_downref( prg, sp, (tree_t*)old );
+					if ( !revert )
+						colm_value_release( prg, sp, gi->value_type, old );
 				}
 
 				vm_push_tree( inserted != 0 ? prg->true_val : prg->false_val );
@@ -5221,8 +5450,8 @@ again:
 					struct colm_struct *el = colm_generic_el_container( prg, map_el, gen_id );
 					value_t cur = colm_struct_get_field( el, value_t, 0 );
 					colm_struct_set_field( el, value_t, 0, (value_t)wold );
-					if ( map->generic_info->value_type == TYPE_TREE )
-						colm_tree_downref( prg, sp, (tree_t*)cur );
+					colm_value_release( prg, sp,
+							map->generic_info->value_type, cur );
 				}
 				break;
 			}
@@ -5241,8 +5470,8 @@ again:
 	
 				vm_push_tree( result );
 
-				if ( map->generic_info->key_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, key );
+				colm_value_release( prg, sp,
+						map->generic_info->key_type, (value_t)key );
 				break;
 			}
 			case FN_VLIST_PUSH_TAIL_WC: {
@@ -5256,6 +5485,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_append( prg, list, value );
 
@@ -5273,6 +5504,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_append( prg, list, value );
 
@@ -5307,6 +5540,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_prepend( prg, list, value );
 
@@ -5324,6 +5559,8 @@ again:
 					runtime_error( prg, "push to a nil list" );
 				list_change_check( prg, list, 0 );
 				value_t value = vm_pop_value();
+				value = colm_value_put( prg, sp,
+						list->generic_info->value_type, value );
 
 				colm_vlist_prepend( prg, list, value );
 
@@ -5850,9 +6087,10 @@ again:
 
 				/* A set that replaced a value kept the old value's reference
 				 * here. */
-				if ( !inserted &&
-						prg->rtd->generic_info[gen_id].value_type == TYPE_TREE )
-					colm_tree_downref( prg, sp, (tree_t*)wold );
+				if ( !inserted ) {
+					struct generic_info *gi = &prg->rtd->generic_info[gen_id];
+					colm_value_release( prg, sp, gi->value_type, wold );
+				}
 				break;
 			}
 
@@ -5861,6 +6099,18 @@ again:
 			}
 
 			case FN_VLIST_PUSH_HEAD_BKT: {
+				break;
+			}
+
+			case FN_SET_STRUCT_WEAK_BKT: {
+				word_t wprev;
+				consume_half(); //( field );
+				read_word( wprev );
+
+				debug( prg, REALM_BYTECODE, "FN_SET_STRUCT_WEAK_BKT\n" );
+
+				/* The old cell, which no undo put back. */
+				colm_weak_free( prg, (struct colm_weak*)wprev );
 				break;
 			}
 

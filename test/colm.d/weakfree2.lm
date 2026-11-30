@@ -1,0 +1,49 @@
+# A struct that a million weak references point at is freed, and each of them
+# reads nil. As in weakfree1, the host counts the program's reference.
+
+struct node
+	Name: str
+end
+
+int hold( N: node ) = c_hold
+int drop( N: node ) = c_drop
+
+N: node = new node()
+N->Name = "n"
+hold( N )
+
+L: list<weak<node>> = new list<weak<node>>()
+I: int = 0
+while ( I < 1000000 ) {
+	L->push_tail( N )
+	I = I + 1
+}
+
+drop( N )
+N = nil
+
+Nils: int = 0
+for X: node in L {
+	if ( !X )
+		Nils = Nils + 1
+}
+print( "nil ", Nils, "\n" )
+##### CALL #####
+#include <colm/tree.h>
+#include <colm/bytecode.h>
+#include <colm/program.h>
+#include <colm/struct.h>
+
+value_t c_hold( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_upref( prg, (struct colm_struct*)a1 );
+	return 0;
+}
+
+value_t c_drop( program_t *prg, tree_t **sp, value_t a1 )
+{
+	colm_struct_downref( prg, sp, (struct colm_struct*)a1 );
+	return 0;
+}
+##### EXP #####
+nil 1000000

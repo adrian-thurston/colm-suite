@@ -761,6 +761,7 @@ struct Compiler
 	struct local_info *makeLocalInfo( Locals &locals );
 	short *makeTrees( ObjectDef *objectDef, int &numTrees );
 	short *makeStructs( ObjectDef *objectDef, int &numStructs );
+	short *makeWeaks( ObjectDef *objectDef, int &numWeaks );
 
 	/* 
 	 * Graphviz Generation
@@ -940,6 +941,9 @@ struct Compiler
 			/* A struct that a parse has under it: the parser, which FN_EXIT
 			 * pops itself after the action it unwinds. */
 			Parser,
+
+			/* A weak parameter's argument slot: a cell, or nil. */
+			Weak,
 
 			/* Words that own nothing: a ref, or the refs of a qualifier. */
 			Plain,

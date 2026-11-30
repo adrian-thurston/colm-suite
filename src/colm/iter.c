@@ -171,10 +171,7 @@ value_t colm_viter_deref_cur( program_t *prg, generic_iter_t *iter )
 			colm_struct_container( el, gi->el_offset ) : 0;
 
 	value_t value = colm_struct_get_field( s, value_t, 0 );
-	if ( gi->value_type == TYPE_TREE )
-		colm_tree_upref( prg, (tree_t*)value );
-
-	return value;
+	return colm_value_get( prg, gi->value_type, value );
 }
 
 void colm_init_tree_iter( tree_iter_t *tree_iter, tree_t **stack_root,

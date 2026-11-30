@@ -1,0 +1,50 @@
+# Backing up over the write of a weak attribute puts its old pointer tree
+# back, and with it the old cell: the attribute reads its old target again.
+
+struct node
+	Name: str
+end
+
+str nameOf( N: node )
+{
+	if ( N )
+		return N->Name
+	return "nil"
+}
+
+global A: node
+global B: node
+
+lex
+	token w /'w'/
+	ignore /[ \n]+/
+end
+
+def item
+	Owner: weak<node>
+	[w]
+
+global G: item
+
+# The parser tries the first form, which rejects, then the second.
+def attr
+	[w]
+	{
+		G.Owner = B
+		reject
+	}
+|	[w]
+
+A = new node()
+A->Name = "a"
+B = new node()
+B->Name = "b"
+
+parse I: item[ "w" ]
+G = I
+G.Owner = A
+
+parse T: attr[ "w" ]
+print( "attribute ", nameOf( G.Owner ), "\n" )
+##### EXP #####
+attribute a

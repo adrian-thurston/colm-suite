@@ -237,6 +237,8 @@ kid_t *kid_list_concat( kid_t *list1, kid_t *list2 );
 kid_t *tree_extract_child( struct colm_program *prg, tree_t *tree );
 
 tree_t *colm_construct_pointer( struct colm_program *prg, colm_value_t value );
+tree_t *colm_construct_weak_pointer( struct colm_program *prg,
+		struct colm_struct *target );
 tree_t *colm_construct_term( struct colm_program *prg, word_t id, head_t *tokdata );
 tree_t *colm_construct_tree( struct colm_program *prg, kid_t *kid,
 		tree_t **bindings, long pat );

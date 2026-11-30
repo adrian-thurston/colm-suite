@@ -406,6 +406,22 @@ typedef unsigned char uchar;
 #define FN_PREFIX                0x3b
 #define FN_SUFFIX                0x3c
 
+/* Weak references (doc/colm/design/weak-reference-design.md). */
+#define FN_GET_LOCAL_WEAK_R      0x44
+#define FN_SET_LOCAL_WEAK_WC     0x45
+#define FN_GET_STRUCT_WEAK_R     0x46
+#define FN_SET_STRUCT_WEAK_WC    0x47
+#define FN_SET_STRUCT_WEAK_WV    0x48
+#define FN_SET_STRUCT_WEAK_BKT   0x49
+#define FN_GET_FIELD_WEAK_R      0x4a
+#define FN_SET_FIELD_WEAK_WC     0x4b
+#define FN_SET_FIELD_WEAK_WV     0x4c
+#define FN_WEAK_TO_POINTER       0x4d
+#define FN_STASH_ARG_WEAK        0x4e
+#define FN_SAVE_RET_WEAK         0x4f
+#define FN_LOAD_RETVAL_WEAK      0x50
+#define FN_POP_WEAK              0x51
+
 #define TRIM_DEFAULT 0x01
 #define TRIM_YES     0x02
 #define TRIM_NO      0x03
@@ -451,6 +467,9 @@ enum LEL_ID {
 
 #define AF_LEFT_IGNORE   0x0100
 #define AF_RIGHT_IGNORE  0x0200
+
+/* A pointer tree whose value is a weak reference's cell. */
+#define AF_WEAK_PTR      0x2000
 
 #define AF_SUPPRESS_LEFT  0x4000
 #define AF_SUPPRESS_RIGHT 0x8000

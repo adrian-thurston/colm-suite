@@ -204,6 +204,18 @@ tree_t *colm_construct_pointer( program_t *prg, value_t value )
 	return (tree_t*)pointer;
 }
 
+/* A pointer tree for a weak attribute, as colm_construct_pointer() makes one
+ * for a value. Its value is a new cell for target, nil for nil, and
+ * AF_WEAK_PTR says so. Copies of the tree share it, and so its cell. */
+tree_t *colm_construct_weak_pointer( program_t *prg, struct colm_struct *target )
+{
+	pointer_t *pointer = (pointer_t*) tree_allocate( prg );
+	pointer->id = LEL_ID_PTR;
+	pointer->flags |= AF_WEAK_PTR;
+	pointer->value = (value_t) colm_weak_new( prg, target );
+	return (tree_t*)pointer;
+}
+
 value_t colm_get_pointer_val( tree_t *ptr )
 {
 	return ((pointer_t*)ptr)->value;
@@ -909,6 +921,8 @@ static void tree_free_rec( program_t *prg, tree_t **sp, tree_t *tree )
 free_tree:
 	switch ( tree->id ) {
 	case LEL_ID_PTR:
+		if ( tree->flags & AF_WEAK_PTR )
+			colm_weak_free( prg, (struct colm_weak*)((pointer_t*)tree)->value );
 		tree_free( prg, tree );
 		break;
 	case LEL_ID_STR: {

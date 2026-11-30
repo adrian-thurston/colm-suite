@@ -1,0 +1,79 @@
+# A weak slot set to a target, to nil and to another target frees its old
+# cells, in each place, and so do a list's and a map's weak values that are
+# popped, removed and replaced, and a weak result that a statement drops: a
+# run that loses a cell fails with lost weak.
+
+lex
+	token id /[a-z]+/
+	ignore /[ \n]+/
+end
+
+def item
+	Owner: weak<node>
+	[id]
+
+struct node
+	Name: str
+	Parent: weak<node>
+end
+
+global G: weak<node>
+
+str nameOf( N: node )
+{
+	if ( N )
+		return N->Name
+	return "nil"
+}
+
+weak<node> pick( W: weak<node>, V: weak<node> )
+{
+	X: weak<node> = W
+	X = nil
+	X = V
+	return X
+}
+
+A: node = new node()
+A->Name = "a"
+B: node = new node()
+B->Name = "b"
+
+W: weak<node> = A
+W = nil
+W = B
+G = A
+G = nil
+G = B
+A->Parent = B
+A->Parent = nil
+A->Parent = A
+
+parse I: item[ "x" ]
+I.Owner = A
+I.Owner = nil
+I.Owner = B
+
+L: list<weak<node>> = new list<weak<node>>()
+L->push_tail( A )
+L->push_head( B )
+P: node = L->pop_tail()
+L->push_tail( nil )
+
+M: map<str, weak<node>> = new map<str, weak<node>>()
+M->insert( "k", A )
+M->set( "k", nil )
+M->set( "k", B )
+M->insert( "k", A )
+M->set( "j", A )
+R: node = M->remove( "j" )
+
+# A call whose weak result a statement drops.
+pick( B, A )
+
+print( nameOf( W ), " ", nameOf( G ), " ", nameOf( A->Parent ), " ",
+		nameOf( I.Owner ), " ", nameOf( pick( A, B ) ), " ", nameOf( P ), " ",
+		nameOf( L->head ), " ", L->length, " ", nameOf( M->find( "k" ) ), " ",
+		nameOf( R ), "\n" )
+##### EXP #####
+b b a b b a b 2 b a

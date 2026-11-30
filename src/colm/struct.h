@@ -30,11 +30,19 @@ extern "C" {
 typedef void (*colm_destructor_t)( struct colm_program *prg,
 		tree_t **sp, struct colm_struct *s );
 
-/* A weak reference's cell, which #670's weak references define. */
-struct colm_weak;
+/* A weak reference's cell. Each place that keeps a weak reference keeps one,
+ * or nil. It points at its target, and is on the target's list of the cells
+ * that point at it. Once the target is freed it points at nil, and is on no
+ * list, but stays its holder's. */
+struct colm_weak
+{
+	struct colm_struct *target;
+	struct colm_weak *prev, *next;
+};
 
 /* refs counts the strong references to the struct, as a tree's refs does.
- * weak_head is the first of its weak references, nil until they are built.
+ * weak_head is the first of the cells that point at it, linked through their
+ * prev and next.
  * prev and next link it on the program's heap list while it lives, and on
  * the list of structs to free while it is freed. A list's or a map's element
  * is on neither, and isn't counted. */
@@ -153,6 +161,21 @@ void colm_struct_upref( struct colm_program *prg, struct colm_struct *s );
 void colm_struct_downref( struct colm_program *prg, tree_t **sp,
 		struct colm_struct *s );
 void colm_struct_add( struct colm_program *prg, struct colm_struct *item );
+
+struct colm_weak *colm_weak_new( struct colm_program *prg,
+		struct colm_struct *target );
+struct colm_struct *colm_weak_get( struct colm_weak *weak );
+void colm_weak_set( struct colm_program *prg, struct colm_weak **slot,
+		struct colm_struct *target );
+void colm_weak_free( struct colm_program *prg, struct colm_weak *weak );
+void colm_weak_clear( struct colm_program *prg,
+		struct colm_struct *target );
+
+value_t colm_value_get( struct colm_program *prg, enum TYPE type, value_t value );
+value_t colm_value_put( struct colm_program *prg, struct colm_tree **sp,
+		enum TYPE type, value_t value );
+void colm_value_release( struct colm_program *prg, struct colm_tree **sp,
+		enum TYPE type, value_t value );
 void colm_struct_delete( struct colm_program *prg, struct colm_tree **sp,
 		struct colm_struct *el );
 

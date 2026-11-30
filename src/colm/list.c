@@ -58,6 +58,9 @@ long colm_list_length( list_t *list )
 	return list->list_len;
 }
 
+/* Adds value at the tail, as the element keeps it. For a list of weak values
+ * that is a cell, which colm_value_put() or colm_weak_new() makes, where
+ * colm_vlist_detach_head() and _tail() give the cell's target. */
 void colm_vlist_append( struct colm_program *prg, list_t *list, value_t value )
 {
 	struct colm_struct *s = colm_struct_new_el( prg, list->generic_info->el_struct_id );
@@ -69,6 +72,8 @@ void colm_vlist_append( struct colm_program *prg, list_t *list, value_t value )
 	colm_list_append( list, list_el );
 }
 
+/* Adds value at the head, as the element keeps it: a cell for a list of weak
+ * values, as for colm_vlist_append(). */
 void colm_vlist_prepend( struct colm_program *prg, list_t *list, value_t value )
 {
 	struct colm_struct *s = colm_struct_new_el( prg, list->generic_info->el_struct_id );

@@ -547,6 +547,9 @@ map_el_t *colm_map_insert( program_t *prg, map_t *map, map_el_t *map_el )
 	return map_insert_el( prg, map, map_el, 0 );
 }
 
+/* Inserts key with value, each as the element keeps it. For a map of weak
+ * values the value is a cell, which colm_value_put() or colm_weak_new()
+ * makes, where colm_vmap_find() gives the cell's target. */
 map_el_t *colm_vmap_insert( program_t *prg, map_t *map, struct_t *key, struct_t *value )
 {
 	struct colm_struct *s = colm_struct_new_el( prg, map->generic_info->el_struct_id );

@@ -194,6 +194,7 @@ the example's input, the third line would print `+multiplication: a * b;+`.
 Put a write in the action of a production that ends at least one token before
 the first token that needs it.
 
+[[undoing-actions]]
 == Backing up undoes actions
 
 This program reads two kinds of statement. An assignment is one or more
@@ -240,6 +241,18 @@ Colm undoes:
 * a token action's pulls and pushes on the input
 * sends to another parser, with the parsing they caused
 * any of these done in a function that an action calls
+
+The parse of a send to another parser can go back into the text of earlier
+sends, and take another path from there, as xref:3_06_send.adoc#send[the send
+chapter] describes. Undoing that send can't put the parser back on the path
+it left. It backs the parser up further instead, below the lowest point the
+parse went back to, where the parser is as it was before the send. The text
+of the earlier sends after that point goes back on the parser's input, and
+the parser parses it again with its next send, or its `+finish()+`. Its
+actions run again over that text, so what they print is printed again.
+Undoing a send that made the parse fail takes the failure back in the same
+way, unless the parse failed at a `commit`, which it can't back up past. Then
+the parser stays failed.
 
 If actions send to another parser, give that parser no token actions. If the
 sending parse backs up over a send to a parser with token actions, the other

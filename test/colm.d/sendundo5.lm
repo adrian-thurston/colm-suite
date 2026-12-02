@@ -1,0 +1,78 @@
+# A token spans two sends to Q, and the second send makes Q back up into the
+# first one's text (#792). The outer parse then backs up over the second
+# send. Q is left with the first send's text, its last token unfinished, and
+# parses it again with its next send.
+context inner
+	lex
+		ignore /[ \t]+/
+		token id /[a-z]+/
+		literal `! `;
+	end
+
+	def A1 []
+	def A2 []
+
+	def name
+		[id]
+		{
+			print( "  inner: name [$r1]\n" )
+		}
+
+	def start
+		[A1 name `; name `;]
+	|	[A2 id `; id `!]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			send Q "ab ; c"
+			print( "outer: sa sent ab ; c\n" )
+		}
+
+	# With "d", the c that "ab ; c" ended with becomes cd, and the "!" makes
+	# Q back up to its start and take A2's path. The outer parse backs up
+	# over this action when it finds d.
+	def sb
+		[`b]
+		{
+			send Q "d !"
+			print( "outer: sb sent d !\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+# " ;" ends the id c, and completes A1's path.
+send O->Q " ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+  inner: name ab
+outer: sa sent ab ; c
+outer: sb sent d !
+outer parsed: a b c d
+  inner: name ab
+  inner: name c
+inner parsed: ab ; c ;

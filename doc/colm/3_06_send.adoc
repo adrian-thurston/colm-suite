@@ -107,7 +107,10 @@ xref:3_04_undo.adoc#restartable[globals in a restartable parser] explains.
 `+Q: parser<program> = send P "a = 1;"+` sends the text, and makes `Q` the
 same parser as `P`.
 
-After a parse error, later sends do nothing.
+After a parse error, later sends do nothing. When an action of another
+parser made the send that failed, and that parser backs up over the action,
+undoing the send takes the failure back, as
+xref:3_04_undo.adoc#undoing-actions[the context chapter] describes.
 
 A parser can't be sent to while its parse is waiting for an action to end.
 While a token action, a production's action or a `preeof` block of its

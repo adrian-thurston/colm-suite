@@ -3544,9 +3544,11 @@ again:
 
 			parser_t *parser;
 			word_t steps;
+			word_t low;
 
 			read_parser( parser );
 			read_word( steps );
+			read_word( low );
 
 			/* Backtracking over a send to a parser whose parse is stopped
 			 * for an action of it, as a parse an action sends to can, would
@@ -3558,6 +3560,21 @@ again:
 			vm_push_parser( parser );
 
 			exec->steps = steps;
+			if ( (long)low == -1 ) {
+				/* The parse of the send failed, backing up as far as it
+				 * could. Take the failure back, and back nothing up. */
+				colm_parse_undo_fail( prg, sp, parser->pda_run );
+				exec->steps = parser->pda_run->steps;
+			}
+			else if ( (long)low < (long)steps ) {
+				/* The parse of the send backed up below where the send
+				 * began, into the text of earlier sends, and took another
+				 * path from there. Back up below the lowest point it went
+				 * to, where the parser is as it was before the send. What it
+				 * read above that point goes back on its input, and its next
+				 * send parses it again. */
+				exec->steps = (long)low > 0 ? (long)low - 1 : 0;
+			}
 			exec->pcr = PCR_START;
 			break;
 		}
@@ -3615,6 +3632,7 @@ again:
 					rcode_code( exec, IN_PARSE_INIT_BKT );
 					rcode_word( exec, (word_t)parser );
 					rcode_word( exec, (word_t)exec->steps );
+					rcode_word( exec, (word_t)parser->pda_run->low_steps );
 					rcode_code( exec, IN_PARSE_FRAG_BKT );
 					rcode_unit_term( exec );
 				}
@@ -5852,6 +5870,7 @@ again:
 
 			consume_word(); //( parser );
 			consume_word(); //( steps );
+			consume_word(); //( low );
 
 			break;
 		}

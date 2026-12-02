@@ -1,0 +1,31 @@
+# An action runs a parse that backs up past where the end of its input was
+# sent, to take its other path (#792). The outer parse then backs up over the
+# action. The parse's parser goes with the action.
+lex
+	ignore /[ \t]+/
+	literal `x `y `a `b `c `d
+end
+
+def A1 []
+def A2 []
+
+def num
+	[A1 `x `y]
+|	[A2 `x]
+
+def sa
+	[`a]
+	{
+		parse N: num[ "x" ]
+		print( "sa: inner parsed [N]\n" )
+	}
+
+def start
+	[A1 sa `b `c]
+|	[A2 `a `b `d]
+
+parse S: start[ "a b d" ]
+print( "parsed: ", S, "\n" )
+##### EXP #####
+sa: inner parsed x
+parsed: a b d

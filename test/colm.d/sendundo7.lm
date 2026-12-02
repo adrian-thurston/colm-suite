@@ -1,0 +1,84 @@
+# Two actions send to Q, and the second send makes Q back up past where it
+# began (#792). The outer parse then backs up over both actions, which takes
+# Q back to where it had parsed nothing. Q is used again after the parse.
+context inner
+	L: list<str>
+
+	lex
+		ignore /[ \t]+/
+		literal `x `! `;
+	end
+
+	def A1 []
+	def A2 []
+
+	# Q takes this path for "x ;". The "!" sent next makes it back up past
+	# where that send began, over this action, and take A2's path.
+	def item
+		[`x]
+		{
+			if ( !L )
+				L = new list<str>()
+			L->push_tail( "x" )
+			print( "  inner: item x, L [L->length]\n" )
+		}
+
+	def start
+		[A1 item `; `;]
+	|	[A2 `x `; `!]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d `e
+	end
+
+	def A1 []
+	def A2 []
+
+	def s0
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+		}
+
+	def s1
+		[`b]
+		{
+			send Q "x ;"
+			print( "outer: s1 sent x ;\n" )
+		}
+
+	# The outer parse backs up over this action and s1 when it finds e.
+	def s2
+		[`c]
+		{
+			send Q "!"
+			print( "outer: s2 sent !\n" )
+		}
+
+	def start
+		[s0 A1 s1 s2 `d `d]
+	|	[s0 A2 `b `c `d `e]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d e" ]
+print( "outer parsed: ", S, "\n" )
+
+send O->Q "x ; ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+  inner: item x, L 1
+outer: s1 sent x ;
+outer: s2 sent !
+outer parsed: a b c d e
+  inner: item x, L 1
+inner parsed: x ; ;

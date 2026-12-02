@@ -307,6 +307,11 @@ struct pda_run
 	long steps;
 	long target_steps;
 
+	/* The lowest steps count the parse of the latest send backed up to, or
+	 * -1 if that parse failed. Undoing the send backs the parser up below
+	 * it (IN_PARSE_INIT_BKT). */
+	long low_steps;
+
 	/* The shift count simply tracks the number of shifts that have happend.
 	 * The commit shift count is the shift count when the last commit occurred.
 	 * If we back up to this number of shifts then we decide we cannot proceed.
@@ -449,6 +454,8 @@ long colm_parse_frag( struct colm_program *prg, tree_t **sp,
 		struct pda_run *pda_run, input_t *input, long entry );
 long colm_parse_undo_frag( struct colm_program *prg, tree_t **sp, struct pda_run *pda_run,
 		input_t *input, long entry, long steps );
+void colm_parse_undo_fail( struct colm_program *prg, tree_t **sp,
+		struct pda_run *pda_run );
 
 void commit_clear_kid_list( program_t *prg, tree_t **sp, kid_t *kid );
 void commit_clear_parse_tree( program_t *prg, tree_t **sp,

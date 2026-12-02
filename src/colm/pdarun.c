@@ -98,6 +98,8 @@ void colm_increment_steps( struct pda_run *pda_run )
 void colm_decrement_steps( struct pda_run *pda_run )
 {
 	pda_run->steps -= 1;
+	if ( pda_run->steps < pda_run->low_steps )
+		pda_run->low_steps = pda_run->steps;
 	//debug( prg, REALM_PARSE, "steps down to %ld\n", pdaRun->steps );
 }
 
@@ -199,7 +201,9 @@ static void send_back_ignore( program_t *prg, tree_t **sp,
 		parse_tree->flags &= ~PF_HAS_RCODE;
 	}
 
-	if ( pda_run->steps == pda_run->target_steps ) {
+	/* Undoing a send can aim below a count that reverse code, which has no
+	 * stop test, passes over. Stop at the first count at or below it. */
+	if ( pda_run->steps <= pda_run->target_steps ) {
 		debug( prg, REALM_PARSE, "trigger parse stop, steps = "
 				"target = %d\n", pda_run->target_steps );
 		pda_run->stop = true;
@@ -267,7 +271,8 @@ static void send_back( program_t *prg, tree_t **sp, struct pda_run *pda_run,
 		prg->rtd->pop_binding( pda_run, parse_tree );
 	}
 
-	if ( pda_run->steps == pda_run->target_steps ) {
+	/* As in send_back_ignore(). */
+	if ( pda_run->steps <= pda_run->target_steps ) {
 		debug( prg, REALM_PARSE, "trigger parse stop, "
 				"steps = target = %d\n", pda_run->target_steps );
 		pda_run->stop = true;
@@ -1355,6 +1360,7 @@ void colm_pda_init( program_t *prg, struct pda_run *pda_run, struct pda_tables *
 	pda_run->stop_target = stop_target;
 	pda_run->revert_on = revert_on;
 	pda_run->target_steps = -1;
+	pda_run->low_steps = 0;
 	pda_run->reducer = reducer;
 
 	/* An initial commit shift count of -1 means we won't ever back up to zero
@@ -2285,6 +2291,8 @@ long colm_parse_frag( program_t *prg, tree_t **sp,
 	switch ( entry ) {
 	case PCR_START:
 
+	/* Undoing the send needs the lowest point its parse backs up to. */
+	pda_run->low_steps = pda_run->steps;
 	if ( ! pda_run->parse_error ) {
 		long pcr = colm_parse_loop( prg, sp, pda_run,
 				input_to_impl( input ), entry );
@@ -2303,6 +2311,9 @@ long colm_parse_frag( program_t *prg, tree_t **sp,
 			pcr = colm_parse_loop( prg, sp, pda_run,
 					input_to_impl( input ), entry );
 		}
+
+		if ( pda_run->parse_error )
+			pda_run->low_steps = -1;
 	}
 
 	/* COROUTINE */
@@ -2310,6 +2321,25 @@ long colm_parse_frag( program_t *prg, tree_t **sp,
 	break; }
 
 	return PCR_DONE;
+}
+
+/* Take back the failure of the parse of a send, as undoing the send does. The
+ * failed parse backed up as far as it could. */
+void colm_parse_undo_fail( program_t *prg, tree_t **sp, struct pda_run *pda_run )
+{
+	/* A parse that failed at a commit point can't back up past it, so it
+	 * can't be put back as it was. It stays failed. */
+	if ( pda_run->stack_top->next != 0 )
+		return;
+
+	pda_run->parse_error = 0;
+	colm_tree_downref( prg, sp, pda_run->parse_error_text );
+	pda_run->parse_error_text = 0;
+	pda_run->pda_cs = stack_top_target( prg, pda_run );
+
+	/* Backing up to the bottom of the stack took the shift count one below
+	 * the 0 of a parser that has shifted nothing. */
+	pda_run->shift_count = 0;
 }
 
 long colm_parse_undo_frag( program_t *prg, tree_t **sp, struct pda_run *pda_run,

@@ -1,0 +1,31 @@
+# An action runs a parse that fails at the end of its input, which backs it
+# up past where the end was sent (#792). The outer parse then backs up over
+# the action. The parse's parser goes with the action.
+lex
+	ignore /[ \t]+/
+	literal `x `y `a `b `c `d
+end
+
+def num
+	[`x `y]
+
+def A1 []
+def A2 []
+
+def sa
+	[`a]
+	{
+		parse N: num[ "x" ]
+		if !N
+			print( "sa: inner failed\n" )
+	}
+
+def start
+	[A1 sa `b `c]
+|	[A2 `a `b `d]
+
+parse S: start[ "a b d" ]
+print( "parsed: ", S, "\n" )
+##### EXP #####
+sa: inner failed
+parsed: a b d

@@ -760,6 +760,16 @@ EXTRA_DIST = \
 	sendnil1.lm \
 	sendnilmsg1.lm \
 	sendstream.lm \
+	sendundo1.lm \
+	sendundo2.lm \
+	sendundo3.lm \
+	sendundo4.lm \
+	sendundo5.lm \
+	sendundo6.lm \
+	sendundo7.lm \
+	sendundo8.lm \
+	sendundo9.lm \
+	sendundo10.lm \
 	setchildnil1.lm \
 	sprintf.lm \
 	stdorder1.lm \

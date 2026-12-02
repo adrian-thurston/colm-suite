@@ -1,0 +1,66 @@
+# An action sends Q text whose parse commits to statements of that text, then
+# fails, backing up only as far as the last commit (#792). The outer parse
+# then backs up over the action. Q can't back up past the commit, so it can't
+# be put back as it was before the send, and stays failed.
+context inner
+	lex
+		ignore /[ \t]+/
+		literal `x `;
+	end
+
+	def stmt
+		[`x `;] commit
+
+	def start
+		[stmt*]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			send Q "x ;"
+			print( "outer: sa sent x ;\n" )
+		}
+
+	# Q's parse commits to the statements of this text, and the last ; fails
+	# it. The outer parse backs up over this action when it finds d.
+	def sb
+		[`b]
+		{
+			send Q " x ; x ; ;"
+			print( "outer: sb sent x ; x ; ;, Q error: [Q->error]\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+# Q is still failed.
+send O->Q " x ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+outer: sa sent x ;
+outer: sb sent x ; x ; ;, Q error: <text2>:1:13: parse error
+outer parsed: a b c d
+inner failed: <text2>:1:13: parse error

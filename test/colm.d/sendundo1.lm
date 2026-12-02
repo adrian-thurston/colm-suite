@@ -1,0 +1,83 @@
+# An action sends Q text that makes it back up past where that send began,
+# and take another path (#792). The outer parse then backs up over the
+# action. Undoing the send backs Q up below the lowest point its parse went
+# back to, and Q parses the earlier text again with its next send.
+context inner
+	L: list<str>
+
+	lex
+		ignore /[ \t]+/
+		literal `x `! `;
+	end
+
+	def A1 []
+	def A2 []
+
+	# Q takes this path for "x ;". The "!" sent next makes it back up past
+	# where that send began, over this action, and take A2's path.
+	def item
+		[`x]
+		{
+			if ( !L )
+				L = new list<str>()
+			L->push_tail( "x" )
+			print( "  inner: item x, L [L->length]\n" )
+		}
+
+	def start
+		[A1 item `; `;]
+	|	[A2 `x `; `!]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			send Q "x ;"
+			print( "outer: sa sent x ;\n" )
+		}
+
+	# The outer parse backs up over this action when it finds d.
+	def sb
+		[`b]
+		{
+			send Q "!"
+			print( "outer: sb sent !\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+# Undoing sb's send left Q with "x ;" on its input again. With " ;", Q parses
+# it on A1's path again, and item's action runs again. L has one string: the
+# undo took the first one off.
+send O->Q " ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+  inner: item x, L 1
+outer: sa sent x ;
+outer: sb sent !
+outer parsed: a b c d
+  inner: item x, L 1
+inner parsed: x ; ;

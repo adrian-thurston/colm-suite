@@ -3566,10 +3566,10 @@ again:
 				colm_parse_undo_fail( prg, sp, parser->pda_run );
 				exec->steps = parser->pda_run->steps;
 			}
-			else if ( (long)low < (long)steps ) {
-				/* The parse of the send backed up below where the send
-				 * began, into the text of earlier sends, and took another
-				 * path from there. Back up below the lowest point it went
+			else if ( (long)low <= (long)steps ) {
+				/* The parse of the send backed up to where the send began,
+				 * and maybe on into the text of earlier sends, where it can
+				 * take another path. Back up below the lowest point it went
 				 * to, where the parser is as it was before the send. What it
 				 * read above that point goes back on its input, and its next
 				 * send parses it again. */

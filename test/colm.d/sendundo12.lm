@@ -1,0 +1,77 @@
+# An action sends Q text that makes it back up into the earlier send's text
+# and take another path, over a reduction whose action makes no reverse
+# code (#792). Nothing on the way lowers Q's step count below where the send
+# began. The outer parse then backs up over the action. Undoing the send
+# backs Q up over the earlier send's last token too, and Q parses it again
+# with its next send.
+context inner
+	lex
+		ignore /[ \t]+/
+		literal `x `! `;
+	end
+
+	# Q takes this path for "x ;", choosing it at the ;. The "!" sent next
+	# makes Q back up to that choice and take the other path. This action
+	# only prints, so it makes no reverse code.
+	def item
+		[`x]
+		{
+			print( "  inner: item x\n" )
+		}
+
+	def start
+		[item `; `;]
+	|	[`x `; `!]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			send Q "x ;"
+			print( "outer: sa sent x ;\n" )
+		}
+
+	# The outer parse backs up over this action when it finds d.
+	def sb
+		[`b]
+		{
+			send Q "!"
+			print( "outer: sb sent !\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+# Undoing sb's send put the ; back on Q's input. With " ;", Q parses it on
+# item's path again, and item's action runs again.
+send O->Q " ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+  inner: item x
+outer: sa sent x ;
+outer: sb sent !
+outer parsed: a b c d
+  inner: item x
+inner parsed: x ; ;

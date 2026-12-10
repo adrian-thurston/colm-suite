@@ -2291,8 +2291,12 @@ long colm_parse_frag( program_t *prg, tree_t **sp,
 	switch ( entry ) {
 	case PCR_START:
 
-	/* Undoing the send needs the lowest point its parse backs up to. */
-	pda_run->low_steps = pda_run->steps;
+	/* Undoing the send needs the lowest point its parse backs up to. It
+	 * starts one above where the send begins, since a parse that gets back
+	 * down to there can go on into the text of earlier sends without
+	 * lowering the count: unreducing what has no reverse code, and retrying
+	 * a token not sent back, lower nothing. */
+	pda_run->low_steps = pda_run->steps + 1;
 	if ( ! pda_run->parse_error ) {
 		long pcr = colm_parse_loop( prg, sp, pda_run,
 				input_to_impl( input ), entry );

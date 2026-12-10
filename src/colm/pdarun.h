@@ -307,9 +307,10 @@ struct pda_run
 	long steps;
 	long target_steps;
 
-	/* The lowest steps count the parse of the latest send backed up to, or
-	 * -1 if that parse failed. Undoing the send backs the parser up below
-	 * it (IN_PARSE_INIT_BKT). */
+	/* The lowest steps count the parse of the latest send backed up to, but
+	 * no higher than one above where the send began, or -1 if that parse
+	 * failed. Undoing the send backs the parser up below it when it is no
+	 * higher than where the send began (IN_PARSE_INIT_BKT). */
 	long low_steps;
 
 	/* The shift count simply tracks the number of shifts that have happend.

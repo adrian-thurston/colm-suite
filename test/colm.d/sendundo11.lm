@@ -1,0 +1,67 @@
+# An action sends Q text that makes its parse fail, in a state that scans in
+# another lexical region than Q's start state does (#792). The outer parse
+# then backs up over the action, and undoing the send takes the failure back.
+# Q scans its next token in the region of its start state again.
+context inner
+	lex
+		ignore /[ \t]+/
+		literal `x `; `!
+	end
+
+	# After "x ;", Q scans in this region.
+	lex
+		ignore /[ \t]+/
+		token num /[0-9]+/
+	end
+
+	def start
+		[`x `; num `!]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			send Q "x ;"
+		}
+
+	# No region Q can scan in has z, so Q's parse fails. The outer parse
+	# backs up over this action when it finds d.
+	def sb
+		[`b]
+		{
+			send Q "z"
+			print( "outer: sb sent z, Q error: [Q->error]\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+# Q parses "x ;" again from its start, and " 5 !" completes it.
+send O->Q " 5 !"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+outer: sb sent z, Q error: <text2>:1:4: parse error
+outer parsed: a b c d
+inner parsed: x ; 5 !

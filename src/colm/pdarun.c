@@ -2337,6 +2337,11 @@ void colm_parse_undo_fail( program_t *prg, tree_t **sp, struct pda_run *pda_run 
 	pda_run->parse_error_text = 0;
 	pda_run->pda_cs = stack_top_target( prg, pda_run );
 
+	/* Set the scanner up for that state, as the end of a parse does. The
+	 * failed parse left it in the lexical region of the state it failed in. */
+	pda_run->next_region_ind = pda_run->pda_tables->token_region_inds[pda_run->pda_cs];
+	new_token( prg, pda_run );
+
 	/* Backing up to the bottom of the stack took the shift count one below
 	 * the 0 of a parser that has shifted nothing. */
 	pda_run->shift_count = 0;

@@ -1,0 +1,69 @@
+# The send's own text holds an untried alternative: its ; chose item's path,
+# and the other path is still open. The outer parse backs up over the send
+# (#792). Undoing the send sends the ; back without taking the other path,
+# and Q parses it again with the main program's send.
+context inner
+	lex
+		ignore /[ \t]+/
+		literal `x `! `;
+	end
+
+	def item
+		[`x]
+		{
+			print( "  inner: item x\n" )
+		}
+
+	def start
+		[item `; `;]
+	|	[`x `; `!]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			send Q "x"
+			print( "outer: sa sent x\n" )
+		}
+
+	def sb
+		[`b]
+		{
+			send Q " ;"
+			print( "outer: sb sent ;\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+send O->Q " ; ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+outer: sa sent x
+  inner: item x
+outer: sb sent ;
+outer parsed: a b c d
+  inner: item x
+inner parsed: x ; ;

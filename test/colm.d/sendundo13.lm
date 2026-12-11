@@ -1,0 +1,70 @@
+# After "x ;", Q scans its next token in the first lex block, then in the
+# second. An action sends Q "x ; x", and the outer parse backs up over it
+# (#792). The ignore before the second x leaves the second block to try.
+# Undoing the send sends all of its text back without trying that block, and
+# Q parses the main program's send from its start.
+context inner
+	lex
+		ignore /[ \t]+/
+		literal `x `;
+	end
+
+	lex
+		ignore /[ \t]+/
+		token id /[a-z]+/
+	end
+
+	def p1 [`x] { print( "  inner: p1\n" ) }
+	def p2 [id] { print( "  inner: p2\n" ) }
+
+	def start
+		[`x `; p1 `;]
+	|	[`x `; p2 `;]
+end
+
+context outer
+	Q: parser<inner::start>
+
+	lex
+		ignore /[ \t]+/
+		literal `a `b `c `d
+	end
+
+	def A1 []
+	def A2 []
+
+	def sa
+		[`a]
+		{
+			Q = new parser<inner::start>( new inner() )
+			print( "outer: sa made Q\n" )
+		}
+
+	def sb
+		[`b]
+		{
+			send Q "x ; x"
+			print( "outer: sb sent x ; x\n" )
+		}
+
+	def start
+		[sa A1 sb `c `c]
+	|	[sa A2 `b `c `d]
+end
+
+O: outer = new outer()
+parse S: outer::start( O )[ "a b c d" ]
+print( "outer parsed: ", S, "\n" )
+
+send O->Q "x ; x ;"
+T: inner::start = O->Q->finish()
+if T
+	print( "inner parsed: ", T, "\n" )
+else
+	print( "inner failed: ", O->Q->error, "\n" )
+##### EXP #####
+outer: sa made Q
+outer: sb sent x ; x
+outer parsed: a b c d
+  inner: p1
+inner parsed: x ; x ;

@@ -1776,7 +1776,10 @@ parse_error:
 		else if ( pda_run->check_next ) {
 			pda_run->check_next = false;
 
-			if ( pda_run->next > 0 && pda_run->pda_tables->token_regions[pda_run->next] != 0 ) {
+			/* Undoing a send sends back what it backs over, taking no lex
+			 * block left to try, nor a production (below). */
+			if ( ! pda_run->trigger_undo && pda_run->next > 0 &&
+					pda_run->pda_tables->token_regions[pda_run->next] != 0 ) {
 				debug( prg, REALM_PARSE, "found a new region\n" );
 				pda_run->num_retry -= 1;
 				pda_run->pda_cs = stack_top_target( prg, pda_run );
@@ -1802,7 +1805,7 @@ parse_error:
 				/* This is a terminal. */
 				assert( pda_run->parse_input->retry_upper == 0 );
 
-				if ( pda_run->parse_input->retry_lower != 0 ) {
+				if ( pda_run->parse_input->retry_lower != 0 && ! pda_run->trigger_undo ) {
 					debug( prg, REALM_PARSE, "found retry targ: %p\n", pda_run->parse_input );
 
 					pda_run->num_retry -= 1;

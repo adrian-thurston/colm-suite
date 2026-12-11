@@ -772,6 +772,9 @@ EXTRA_DIST = \
 	sendundo10.lm \
 	sendundo11.lm \
 	sendundo12.lm \
+	sendundo13.lm \
+	sendundo14.lm \
+	sendundo15.lm \
 	setchildnil1.lm \
 	sprintf.lm \
 	stdorder1.lm \

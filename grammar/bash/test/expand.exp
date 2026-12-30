@@ -1,0 +1,245 @@
+command
+  name echo
+  arg
+    variable $x
+  arg
+    variable $1
+  arg
+    variable $1
+    text 0
+  arg
+    variable $@
+  arg
+    variable $*
+  arg
+    variable $#
+  arg
+    variable $?
+  arg
+    variable $-
+  arg
+    variable $$
+  arg
+    variable $!
+  arg
+    variable $_a1
+    text .b
+command
+  name echo
+  arg
+    param x
+  arg
+    param 10
+  arg
+    param @
+  arg
+    param #
+  arg
+    param ?
+  arg
+    param -
+  arg
+    param $
+  arg
+    param !
+command
+  name echo
+  arg
+    command substitution
+      command
+        name a
+  arg
+    command substitution
+      command
+        name a
+      command
+        name b
+      &
+  arg
+    command substitution
+      command
+        name a
+      |
+      command
+        name b
+  arg
+    command substitution
+  arg
+    double "
+      command substitution
+        command
+          name a
+          arg
+            double "
+              text b\s
+              command substitution
+                command
+                  name c
+                  arg
+                    single 'd'
+command
+  name echo
+  arg
+    command substitution
+      command
+        name a
+      command
+        name b
+command
+  name echo
+  arg
+    backquotes
+      command
+        name a
+        arg b
+  arg
+    double "
+      backquotes
+        command
+          name a
+          arg
+            double "
+              text b c
+  arg
+    backquotes
+      command
+        name a
+        arg
+          backquotes
+            command
+              name b
+              arg
+                variable $x
+  arg
+    backquotes
+      command
+        name a
+      |
+      command
+        name b
+      command
+        name c
+command
+  name echo
+  arg
+    backquotes
+      error
+  arg
+    backquotes
+      error
+command
+  name echo
+  arg
+    command substitution ${\s
+      command
+        name a
+  arg
+    command substitution ${|
+      command
+        name b
+      command
+        name c
+command
+  name echo
+  arg
+    arithmetic
+      +
+        number 1
+        number 2
+  arg
+    arithmetic
+      name a
+  arg
+    old arithmetic
+      *
+        number 3
+        number 4
+  arg
+    double "
+      arithmetic
+        name x
+  arg
+    arithmetic
+command
+  name echo
+  arg
+    command substitution
+      subshell
+        command
+          name a
+      subshell
+        command
+          name b
+  arg
+    command substitution
+      subshell
+        command
+          name a
+command
+  name diff
+  arg
+    process substitution <(
+      command
+        name a
+      |
+      command
+        name b
+  arg
+    process substitution >(
+      command
+        name c
+  arg
+    text x
+    process substitution <(
+      command
+        name d
+command
+  name echo
+  arg
+    command substitution
+      case x
+        item
+          pattern a
+          command
+            name b
+          ;;
+        item
+          pattern c
+          command
+            name d
+          ;;
+command
+  name
+    command substitution
+      command
+        name a
+    command substitution
+      command
+        name b
+    text c
+command
+  name echo
+  arg
+    double "
+      text a\s
+      variable $x
+      text  b\s
+      param y
+      text \s
+      command substitution
+        command
+          name c
+          arg
+            double "
+              text d\s
+              variable $e
+      text \s
+      backquotes
+        command
+          name f
+      text \s
+      arithmetic
+        number 1
+      text \s
+      old arithmetic
+        number 2

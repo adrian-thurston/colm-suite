@@ -1,0 +1,22 @@
+%TAG !e! tag:example.com,2000:
+---
+&map
+a: &one 1
+b: !local 2
+c: !!str 3
+d: !<tag:example.com,2000:x> 4
+e: &two !!str 5
+f: !!str &three 6
+g: *one
+h: !!seq
+- &four a
+- !!null
+- &five
+- *four
+i: &six
+  j: k
+l: &seven |
+  text
+m: !e!x%21 &eight "n"
+n: ! o
+p: [&nine a, !t, !t {&ten q: *nine }]

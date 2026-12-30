@@ -1,0 +1,30 @@
++STR
++DOC
++SEQ
+=VAL ""
+=VAL ''
+=VAL "a b"
+=VAL 'a b'
+=VAL "escapes: \0 \t \" \\ \/ \x41 \u263a \U0001F600"
+=VAL 'it''s "quoted"'
+=VAL "# not a comment"
+=VAL '- [not, {a: node}]'
+=VAL "folded
++lines
++
++with a break"
+=VAL 'folded
++lines
++
++with a break'
+=VAL "escaped \
++break"
+=VAL "	tab"
++MAP
+=VAL :key
+=VAL "over
++two lines"
+-MAP
+-SEQ
+-DOC
+-STR

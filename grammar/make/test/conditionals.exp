@@ -1,0 +1,118 @@
+ifeq (a,b)
+  assignment
+    X = [1]
+endif
+ifeq ($(CC),gcc)
+    variable CC
+  assignment
+    X = [1]
+else
+  assignment
+    X = [2]
+endif
+ifneq ( $(strip $(X)) , a b )
+    call strip: [$(X)]
+    variable X
+endif
+ifeq "a" "b"
+endif
+ifeq 'a' "$(b) c"
+    variable b
+endif
+ifneq "it's"'"'
+endif
+ifeq (,$(findstring a,b,c))
+    call findstring: [a] [b,c]
+endif
+ifeq ((a,b),(c,d),e)
+endif
+ifeq ({a,b})
+endif
+ifdef X
+  ifndef Y
+    assignment
+      Z = [1]
+  else ifdef $(name)
+      variable name
+    assignment
+      Z = [2]
+  else ifeq ($(X),1)
+      variable X
+    assignment
+      Z = [3]
+  else
+    assignment
+      Z = [4]
+  endif
+endif
+comment [# Make only warns about the text after these.]
+ifdef X
+else
+endif
+comment [# In a recipe.]
+rule :
+  target [all]
+  recipe [cmd 1]
+  ifdef X
+    recipe [cmd 2]
+    ifeq ($(a),b)
+        variable a
+      recipe [cmd 3]
+    endif
+  else ifdef Z
+    recipe [# comment]
+  else
+    recipe [cmd 4]
+  endif
+  recipe [cmd 5]
+comment [# A conditional with anything but recipe lines in it ends the rule.]
+rule :
+  target [one]
+  recipe [cmd 1]
+ifdef X
+  recipe [cmd 2]
+  assignment
+    Y = [1]
+endif
+comment [# The recipe is for either rule.]
+ifdef X
+  rule :
+    target [two]
+    prerequisite [a]
+else
+  rule :
+    target [two]
+    prerequisite [b]
+endif
+recipe [cmd 1]
+recipe [cmd 2]
+comment [# A rule is open on the last line only if X is not defined.]
+rule :
+  target [three]
+ifdef W
+  assignment
+    Y = [1]
+endif
+recipe [cmd]
+comment [# No rule is open in the else, nor after the endif.]
+assignment
+  X = [1]
+ifndef X
+  rule :
+    target [four]
+    recipe [cmd]
+else
+  assignment
+    Y = [2]
+endif
+assignment
+  X = [1]
+ifdef X
+  assignment
+    Y = [3]
+else
+  assignment
+    Y = [4]
+endif
+assignment
+  Y = [5]

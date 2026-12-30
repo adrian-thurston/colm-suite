@@ -1,0 +1,57 @@
+fn f
+fn g
+fn union [auto: u8]
+fn area [&self]
+fn name [&self]
+  call String::from
+fn grow [&mut self] [by: f64]
+fn consume [self: Box<Self>]
+fn long [&'a mut self] [other: Vec<Vec<u8>>]
+fn new
+fn get [&self]
+fn later [self]
+fn poke [&mut self] [Point { x, y: _, .. }: Point<T>]
+fn drop [&mut self]
+fn index [&self] [i: usize]
+fn assoc [i: I]
+fn split [v: Vec<<T as Iterator>::Item>]
+  macro vec
+fn arr
+fn call_arr
+  call arr::<{ 2 + 2 }>
+fn neg
+fn call_neg
+  call neg::<-1>
+  call neg::<3>
+fn opaque [x: &'a u8]
+  closure move ||
+fn dynamic [f: &(dyn Fn() + Send)] [g: &mut dyn FnMut(u8)]
+fn tuple [(a, b): (u8, u8)] [[c, .., d]: [u8; 4]] [&e: &u8] [_: ()]
+fn callback [x: i32]
+fn abs [x: i32]
+fn printf [format: *const u8] [...]
+fn main
+struct Point
+struct Unit
+struct Pair
+struct Tagged
+struct Defaulted
+struct Where
+union Bits
+enum Shape
+  Empty
+  Circle
+  Rect
+enum Never
+trait Shapes
+trait Danger
+impl Danger for Unit
+impl Send for Point<T>
+impl Point<T>
+impl Drop for Tagged<'a, T, N>
+impl std::ops::Index<usize> for Where<T>
+macro_rules maximum
+  ($x:expr)
+  ($x:expr, $($rest:expr),+ $(,)?)
+macro_rules empty
+  ()

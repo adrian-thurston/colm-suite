@@ -431,6 +431,7 @@ EXTRA_DIST = \
 	highbyte1.lm \
 	highbyte2.lm \
 	highbyte3.lm \
+	highbyte4.lm \
 	ifblock1.lm \
 	ignore1.lm \
 	ignore2.lm \

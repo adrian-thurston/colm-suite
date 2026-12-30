@@ -1,2 +1,9 @@
-/go.c
 /go
+/go.c
+/.libs
+/UnicodeData.txt
+/test/snippets
+/test/snippets.c
+/test/trees
+/test/trees.c
+/test/.libs

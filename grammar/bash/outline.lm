@@ -1,0 +1,1023 @@
+#
+# Prints the structure of a script, one line to each part of it. The tests compare
+# this with what they expect, since the text of a wrong tree is the script too.
+#
+
+include 'bash.lm'
+
+# For making one line of some text.
+lex
+	token plain_text   /[^\n\t\r]+/
+	token newline_text /'\n'/
+	token tab_text     /'\t'/
+	token return_text  /'\r'/
+end
+
+def text_part
+	[plain_text] | [newline_text] | [tab_text] | [return_text]
+
+def text
+	[text_part*]
+
+str one_line( Text: str )
+{
+	Result: str = ""
+	parse T: text[ Text ]
+	for P: text_part in T {
+		if P.newline_text
+			Result = Result + "\\n"
+		elsif P.tab_text
+			Result = Result + "\\t"
+		elsif P.return_text
+			Result = Result + "\\r"
+		else
+			Result = Result + $P
+	}
+	return Result
+}
+
+void line( Depth: int, Text: str )
+{
+	I: int = 0
+	while I < Depth {
+		print( "  " )
+		I = I + 1
+	}
+
+	# Show a space at the end of the line.
+	Line: str = one_line( Text )
+	if suffix( Line, Line.length - 1 ) == " "
+		Line = prefix( Line, Line.length - 1 ) + "\\s"
+	print( Line, "\n" )
+}
+
+#
+# Expansions
+#
+
+void show_double_string( D: int, S: bash::double_string )
+{
+	line( D, "double " + $S.double_open )
+	for I: bash::double_item in repeat( S.Items ) {
+		if I.double_text
+			line( D + 1, "text " + $I )
+		else
+			show_double_part( D + 1, I.double_part )
+	}
+}
+
+void show_param_ref( D: int, Head: str, R: bash::param_ref )
+{
+	if R.param_length
+		Head = Head + " length"
+	if R.param_indirect
+		Head = Head + " indirect"
+	line( D, Head + " " + $R.param_name )
+	show_subscript( D + 1, R.Subscript )
+}
+
+void show_subscript( D: int, S: bash::subscript? )
+{
+	for B: bash::subscript in child( S ) {
+		line( D, "subscript" )
+		for I: bash::subscript_item in repeat( B.Items )
+			show_subscript_item( D + 1, I )
+	}
+}
+
+void show_subscript_item( D: int, I: bash::subscript_item )
+{
+	if I.raw_part
+		show_raw_part( D, I.raw_part )
+	elsif I.single_string
+		line( D, "single " + $I )
+	elsif I.raw_bracket {
+		line( D, "brackets" )
+		for N: bash::subscript_item in repeat( I.Items )
+			show_subscript_item( D + 1, N )
+	}
+	else
+		line( D, "text " + $I )
+}
+
+void show_param( D: int, P: bash::param )
+{
+	show_param_ref( D, "param", P.param_ref )
+	for O: bash::param_op in child( P.Op ) {
+		if O.param_other_op
+			show_param_other_op( D + 1, O.param_other_op )
+		else {
+			line( D + 1, "default " + $O.param_default_op )
+			show_param_word( D + 2, O.Word )
+		}
+	}
+}
+
+void show_double_param( D: int, P: bash::double_param )
+{
+	show_param_ref( D, "param", P.param_ref )
+	for O: bash::double_param_op in child( P.Op ) {
+		if O.param_other_op
+			show_param_other_op( D + 1, O.param_other_op )
+		else {
+			line( D + 1, "default " + $O.param_default_op )
+			for I: bash::double_param_item in repeat( O.Word ) {
+				if I.raw_part
+					show_raw_part( D + 2, I.raw_part )
+				elsif I.raw_quote {
+					line( D + 2, "quotes" )
+					for Q: bash::quote_item in repeat( I.Items ) {
+						if Q.raw_part
+							show_raw_part( D + 3, Q.raw_part )
+						else
+							line( D + 3, "text " + $Q )
+					}
+				}
+				else
+					line( D + 2, "text " + $I )
+			}
+		}
+	}
+}
+
+void show_param_word( D: int, W: bash::param_item* )
+{
+	for I: bash::param_item in repeat( W ) {
+		if I.raw_slash
+			line( D, "text /" )
+		else
+			show_param_pattern_item( D, I.param_pattern_item )
+	}
+}
+
+void show_param_pattern_item( D: int, I: bash::param_pattern_item )
+{
+	if I.raw_part
+		show_raw_part( D, I.raw_part )
+	elsif I.single_string
+		line( D, "single " + $I )
+	else
+		line( D, "text " + $I )
+}
+
+void show_param_other_op( D: int, O: bash::param_other_op )
+{
+	if O.param_trim_op {
+		line( D, "trim " + $O.param_trim_op )
+		show_param_word( D + 1, O.Word )
+	}
+	elsif O.param_replace_op {
+		line( D, "replace " + $O.param_replace_op )
+		for I: bash::param_pattern_item in repeat( O.Pattern )
+			show_param_pattern_item( D + 1, I )
+		for R: bash::param_replacement in child( O.Replacement ) {
+			line( D, "with" )
+			show_param_word( D + 1, R.Word )
+		}
+	}
+	elsif O.param_case_op {
+		line( D, "case " + $O.param_case_op )
+		show_param_word( D + 1, O.Word )
+	}
+	elsif O.param_transform_op
+		line( D, "transform " + $O )
+	elsif O.param_names_op
+		line( D, "names " + $O )
+	else {
+		line( D, "slice" )
+		show_arith( D + 1, O.Offset )
+		for L: bash::param_slice_length in child( O.Length ) {
+			line( D, "length" )
+			show_arith( D + 1, L.Length )
+		}
+	}
+}
+
+void show_arith_sub( D: int, A: bash::arith_sub )
+{
+	line( D, "arithmetic" )
+	show_arith( D + 1, A.Expr )
+}
+
+void show_old_arith_sub( D: int, A: bash::old_arith_sub )
+{
+	line( D, "old arithmetic" )
+	show_arith( D + 1, A.Expr )
+}
+
+void show_command_sub( D: int, C: bash::command_sub )
+{
+	line( D, "command substitution" )
+	show_command_list( D + 1, C.command_list )
+}
+
+void show_brace_command_sub( D: int, C: bash::brace_command_sub )
+{
+	line( D, "command substitution " + $C.brace_command_sub_open )
+	show_closed_list( D + 1, C.closed_list )
+}
+
+void show_backquoted( D: int, S: bash::script )
+{
+	line( D, "backquotes" )
+	if S
+		show_script( D + 1, S )
+	else
+		line( D + 1, "error" )
+}
+
+void show_double_part( D: int, P: bash::double_part )
+{
+	if P.variable
+		line( D, "variable " + $P )
+	elsif P.double_param
+		show_double_param( D, P.double_param )
+	elsif P.arith_sub
+		show_arith_sub( D, P.arith_sub )
+	elsif P.old_arith_sub
+		show_old_arith_sub( D, P.old_arith_sub )
+	elsif P.command_sub
+		show_command_sub( D, P.command_sub )
+	elsif P.brace_command_sub
+		show_brace_command_sub( D, P.brace_command_sub )
+	else
+		show_backquoted( D, P.double_backquoted.Script )
+}
+
+void show_here_part( D: int, P: bash::here_part )
+{
+	if P.variable
+		line( D, "variable " + $P )
+	elsif P.double_param
+		show_double_param( D, P.double_param )
+	elsif P.arith_sub
+		show_arith_sub( D, P.arith_sub )
+	elsif P.old_arith_sub
+		show_old_arith_sub( D, P.old_arith_sub )
+	elsif P.command_sub
+		show_command_sub( D, P.command_sub )
+	elsif P.brace_command_sub
+		show_brace_command_sub( D, P.brace_command_sub )
+	else
+		show_backquoted( D, P.backquoted.Script )
+}
+
+void show_raw_part( D: int, P: bash::raw_part )
+{
+	if P.ansi_string
+		line( D, "ansi " + $P )
+	elsif P.double_string
+		show_double_string( D, P.double_string )
+	elsif P.variable
+		line( D, "variable " + $P )
+	elsif P.param
+		show_param( D, P.param )
+	elsif P.arith_sub
+		show_arith_sub( D, P.arith_sub )
+	elsif P.old_arith_sub
+		show_old_arith_sub( D, P.old_arith_sub )
+	elsif P.command_sub
+		show_command_sub( D, P.command_sub )
+	elsif P.brace_command_sub
+		show_brace_command_sub( D, P.brace_command_sub )
+	elsif P.backquoted
+		show_backquoted( D, P.backquoted.Script )
+	else
+		line( D, "text " + $P )
+}
+
+void show_part( D: int, P: bash::part )
+{
+	if P.single_string
+		line( D, "single " + $P )
+	elsif P.ansi_string
+		line( D, "ansi " + $P )
+	elsif P.double_string
+		show_double_string( D, P.double_string )
+	elsif P.variable
+		line( D, "variable " + $P )
+	elsif P.param
+		show_param( D, P.param )
+	elsif P.arith_sub
+		show_arith_sub( D, P.arith_sub )
+	elsif P.old_arith_sub
+		show_old_arith_sub( D, P.old_arith_sub )
+	elsif P.command_sub
+		show_command_sub( D, P.command_sub )
+	elsif P.brace_command_sub
+		show_brace_command_sub( D, P.brace_command_sub )
+	elsif P.process_sub {
+		line( D, "process substitution " + $P.process_sub.process_sub_open )
+		show_command_list( D + 1, P.process_sub.command_list )
+	}
+	elsif P.backquoted
+		show_backquoted( D, P.backquoted.Script )
+	else
+		line( D, "text " + $P )
+}
+
+void show_group_items( D: int, L: bash::group_item* )
+{
+	for I: bash::group_item in repeat( L ) {
+		if I.raw_part
+			show_raw_part( D, I.raw_part )
+		elsif I.single_string
+			line( D, "single " + $I )
+		elsif I.raw_paren {
+			line( D, "group" )
+			show_group_items( D + 1, I.Items )
+		}
+		else
+			line( D, "text " + $I )
+	}
+}
+
+void show_glob( D: int, G: bash::glob )
+{
+	line( D, "glob " + $G.glob_open_paren )
+	show_group_items( D + 1, G.Items )
+}
+
+#
+# Words
+#
+
+# The first piece of a word is one of Lit, Part and Glob. A word that is only plain
+# text takes one line.
+void show_word( D: int, Head: str, Lit: str, Part: bash::part, Glob: bash::glob,
+		Rest: bash::more* )
+{
+	Count: int = 0
+	for M: bash::more in repeat( Rest )
+		Count = Count + 1
+
+	if Lit && Count == 0
+		line( D, Head + " " + Lit )
+	else {
+		line( D, Head )
+		if Lit
+			line( D + 1, "text " + Lit )
+		if Part
+			show_part( D + 1, Part )
+		if Glob
+			show_glob( D + 1, Glob )
+		show_rest( D + 1, Rest )
+	}
+}
+
+void show_rest( D: int, Rest: bash::more* )
+{
+	for M: bash::more in repeat( Rest ) {
+		if M.more_lit
+			line( D, "text " + $M )
+		elsif M.part
+			show_part( D, M.part )
+		else
+			show_glob( D, M.glob )
+	}
+}
+
+# The text of a piece of a word, or nil if it's not there.
+str opt_text( T: any )
+{
+	if !T
+		return nil
+	return $T
+}
+
+void show_command_word( D: int, Head: str, W: bash::command_word )
+{
+	F: bash::command_first = W.command_first
+	show_word( D, Head, opt_text( F.command_lit ), F.part, nil, W.Rest )
+}
+
+void show_arg( D: int, Head: str, W: bash::word )
+{
+	F: bash::word_first = W.word_first
+	show_word( D, Head, opt_text( F.arg_lit ), F.part, F.glob, W.Rest )
+}
+
+#
+# Arithmetic
+#
+
+void show_arith( D: int, E: bash::arith_expr? )
+{
+	for X: bash::arith_expr in child( E )
+		show_arith_expr( D, X )
+}
+
+void show_arith_expr( D: int, E: bash::arith_expr )
+{
+	if E.arith_question {
+		line( D, "?:" )
+		show_arith_expr( D + 1, E.Test )
+		show_arith_expr( D + 1, E.Then )
+		show_arith_expr( D + 1, E.Else )
+	}
+	elsif E.arith_unary
+		show_arith_unary( D, E.arith_unary )
+	else {
+		line( D, arith_op( E ) )
+		show_arith_expr( D + 1, E.Left )
+		show_arith_expr( D + 1, E.Right )
+	}
+}
+
+str arith_op( E: bash::arith_expr )
+{
+	switch E
+	case Comma return $E.arith_comma
+	case Assign return $E.arith_assign
+	case Or return $E.arith_or
+	case And return $E.arith_and
+	case BitOr return $E.arith_bit_or
+	case BitXor return $E.arith_bit_xor
+	case BitAnd return $E.arith_bit_and
+	case Equality return $E.arith_equality
+	case Compare return $E.arith_compare
+	case Shift return $E.arith_shift
+	case Sum return $E.arith_sign
+	case Product return $E.arith_factor
+	case Power return $E.arith_power
+	return ""
+}
+
+void show_arith_unary( D: int, U: bash::arith_unary )
+{
+	if U.arith_postfix {
+		P: bash::arith_postfix = U.arith_postfix
+		if P.arith_open {
+			line( D, "( )" )
+			show_arith_expr( D + 1, P.arith_expr )
+		}
+		elsif P.arith_step {
+			line( D, "postfix " + $P.arith_step )
+			show_arith_operand( D + 1, P.arith_operand )
+		}
+		else
+			show_arith_operand( D, P.arith_operand )
+	}
+	else {
+		if U.arith_sign
+			line( D, "unary " + $U.arith_sign )
+		elsif U.arith_invert
+			line( D, "unary " + $U.arith_invert )
+		else
+			line( D, "prefix " + $U.arith_step )
+		show_arith_unary( D + 1, U.Operand )
+	}
+}
+
+void show_arith_operand( D: int, O: bash::arith_operand )
+{
+	for A: bash::arith_atom in repeat( O.Atoms ) {
+		if A.arith_number
+			line( D, "number " + $A )
+		elsif A.arith_name {
+			line( D, "name " + $A.arith_name )
+			if A.subscript {
+				line( D + 1, "subscript" )
+				for I: bash::subscript_item in repeat( A.subscript.Items )
+					show_subscript_item( D + 2, I )
+			}
+		}
+		elsif A.single_string
+			line( D, "single " + $A.single_string )
+		else
+			show_raw_part( D, A.raw_part )
+	}
+}
+
+#
+# Simple commands
+#
+
+void show_assignment( D: int, A: bash::assignment )
+{
+	if A.array {
+		line( D, "assign " + $A.var_name + " " + $A.array.assign_array_open + ")" )
+		show_subscript( D + 1, A.Subscript )
+		for I: bash::array_item in repeat( A.array.Items )
+			show_array_item( D + 1, I )
+	}
+	else {
+		line( D, "assign " + $A.var_name + " " + $A.assign_op )
+		show_subscript( D + 1, A.Subscript )
+		show_rest( D + 1, A.Rest )
+	}
+}
+
+void show_array_item( D: int, I: bash::array_item )
+{
+	if I.newline
+		show_here_docs( D, I.newline )
+	elsif I.array_index {
+		line( D, "element " + $I.assign_op )
+		line( D + 1, "subscript" )
+		for S: bash::subscript_item in repeat( I.array_index.Items )
+			show_subscript_item( D + 2, S )
+		show_rest( D + 1, I.Rest )
+	}
+	else {
+		F: bash::array_first = I.array_first
+		show_word( D, "element", opt_text( F.array_lit ), F.part, F.glob, I.Rest )
+	}
+}
+
+void show_redirect( D: int, R: bash::redirect )
+{
+	Target: str = $R.Target
+	if Target.length > 0
+		Target = Target + " "
+	if R.redirect_op
+		show_arg( D, "redirect " + Target + $R.redirect_op, R.word )
+	elsif R.LT_AMP
+		line( D, "redirect " + Target + "<& " + $R.From )
+	elsif R.GT_AMP
+		line( D, "redirect " + Target + ">& " + $R.From )
+	else
+		line( D, "redirect " + Target + $R.here_redirect_op + " " + $R.here_delim )
+}
+
+void show_redirects( D: int, L: bash::redirect* )
+{
+	for R: bash::redirect in repeat( L )
+		show_redirect( D, R )
+}
+
+void show_prefixes( D: int, L: bash::command_prefix+ )
+{
+	for P: bash::command_prefix in repeat( L ) {
+		if P.assignment
+			show_assignment( D, P.assignment )
+		else
+			show_redirect( D, P.redirect )
+	}
+}
+
+void show_simple_command( D: int, C: bash::simple_command )
+{
+	if C.COPROC {
+		line( D, "coproc" )
+		show_simple_command( D + 1, C.Command )
+	}
+	elsif C.decl_word {
+		line( D, "declaration " + $C.decl_word )
+		if C.Prefixes
+			show_prefixes( D + 1, C.Prefixes )
+		for A: bash::decl_argument in repeat( C.Args ) {
+			if A.assignment
+				show_assignment( D + 1, A.assignment )
+			elsif A.redirect
+				show_redirect( D + 1, A.redirect )
+			else {
+				F: bash::decl_first = A.decl_plain.decl_first
+				show_word( D + 1, "arg", opt_text( F.decl_lit ), F.part, F.glob,
+						A.decl_plain.Rest )
+			}
+		}
+	}
+	else {
+		line( D, "command" )
+		if C.Prefixes
+			show_prefixes( D + 1, C.Prefixes )
+		if C.command_word
+			show_command_word( D + 1, "name", C.command_word )
+		if C.prefixed_word {
+			F: bash::prefixed_first = C.prefixed_word.prefixed_first
+			show_word( D + 1, "name", opt_text( F.prefixed_lit ), F.part, nil,
+					C.prefixed_word.Rest )
+		}
+		if C.command_word || C.prefixed_word {
+			for A: bash::argument in repeat( C.Args ) {
+				if A.word
+					show_arg( D + 1, "arg", A.word )
+				else
+					show_redirect( D + 1, A.redirect )
+			}
+		}
+	}
+}
+
+#
+# Here-documents
+#
+
+void show_here_docs( D: int, N: bash::newline )
+{
+	for H: bash::here_doc in repeat( N.Docs ) {
+		line( D, "here-document" )
+		for L: bash::here_line in repeat( H.Lines ) {
+			if L.here_raw_line
+				line( D + 1, "raw " + $L )
+			else {
+				line( D + 1, "line" )
+				for I: bash::here_item in repeat( L.Items ) {
+					if I.here_text
+						line( D + 2, "text " + $I )
+					else
+						show_here_part( D + 2, I.here_part )
+				}
+			}
+		}
+		if H.here_close
+			line( D + 1, "end " + $H.here_close )
+	}
+}
+
+# Those of the newlines right inside T.
+void show_newlines( D: int, T: any )
+{
+	for L: bash::newline* in child( T ) {
+		for N: bash::newline in repeat( L )
+			show_here_docs( D, N )
+	}
+	for L: bash::newline+ in child( T ) {
+		for N: bash::newline in repeat( L )
+			show_here_docs( D, N )
+	}
+}
+
+#
+# Pipelines and lists
+#
+
+void show_command( D: int, C: bash::command )
+{
+	if C.simple_command
+		show_simple_command( D, C.simple_command )
+	else
+		show_compound_command( D, C.compound_command )
+}
+
+void show_pipeline_head( D: int, H: bash::pipeline_head )
+{
+	if H.command {
+		show_pipeline_head( D, H.Before )
+		show_command( D, H.command )
+		line( D, $H.pipe_op )
+		show_newlines( D, H )
+	}
+}
+
+void show_pipeline_prefixes( D: int, L: any )
+{
+	for P: bash::pipeline_prefix in L
+		line( D, "prefix " + $P )
+}
+
+void show_compound_pipeline( D: int, P: bash::compound_pipeline )
+{
+	show_pipeline_prefixes( D, P.Prefixes )
+	show_pipeline_head( D, P.pipeline_head )
+	show_compound_command( D, P.compound_command )
+}
+
+void show_simple_pipeline( D: int, P: bash::simple_pipeline )
+{
+	if P.Alone
+		show_pipeline_prefixes( D, P.Alone )
+	else {
+		show_pipeline_prefixes( D, P.Prefixes )
+		show_pipeline_head( D, P.pipeline_head )
+		show_simple_command( D, P.simple_command )
+	}
+}
+
+void show_and_or_head( D: int, H: bash::and_or_head )
+{
+	if H.pipeline {
+		show_and_or_head( D, H.Before )
+		if H.pipeline.compound_pipeline
+			show_compound_pipeline( D, H.pipeline.compound_pipeline )
+		else
+			show_simple_pipeline( D, H.pipeline.simple_pipeline )
+		line( D, $H.and_or_op )
+		show_newlines( D, H )
+	}
+}
+
+void show_compound_and_or( D: int, A: bash::compound_and_or )
+{
+	show_and_or_head( D, A.and_or_head )
+	show_compound_pipeline( D, A.compound_pipeline )
+}
+
+void show_and_or( D: int, A: bash::and_or )
+{
+	if A.compound_and_or
+		show_compound_and_or( D, A.compound_and_or )
+	else {
+		show_and_or_head( D, A.simple_and_or.and_or_head )
+		show_simple_pipeline( D, A.simple_and_or.simple_pipeline )
+	}
+}
+
+void show_statement( D: int, S: bash::statement )
+{
+	show_and_or( D, S.and_or )
+	if S.separator.AMP
+		line( D, "&" )
+	show_newlines( D, S.separator )
+}
+
+# The list is left recursive, so the ones before the last are in its first child.
+void show_statements( D: int, L: bash::statement<+ )
+{
+	for Before: bash::statement<+ in child( L )
+		show_statements( D, Before )
+	for S: bash::statement in child( L )
+		show_statement( D, S )
+}
+
+void show_command_list( D: int, L: bash::command_list )
+{
+	show_newlines( D, L )
+	if L.Statements
+		show_statements( D, L.Statements )
+	for A: bash::and_or in child( L.Last )
+		show_and_or( D, A )
+}
+
+void show_closed_list( D: int, L: bash::closed_list )
+{
+	show_newlines( D, L )
+	if L.Only
+		show_compound_and_or( D, L.Only )
+	else {
+		show_statements( D, L.Statements )
+		for A: bash::compound_and_or in child( L.Last )
+			show_compound_and_or( D, A )
+	}
+}
+
+#
+# Compound commands
+#
+
+void show_compound_command( D: int, C: bash::compound_command )
+{
+	if C.function_def
+		show_function( D, C.function_def )
+	else {
+		show_compound( D, C.compound )
+		show_redirects( D + 1, C.Redirects )
+	}
+}
+
+void show_function( D: int, F: bash::function_def )
+{
+	if F.command_word
+		show_command_word( D, "function", F.command_word )
+	else
+		line( D, "function " + $F.function_name )
+	show_newlines( D + 1, F )
+	show_compound( D + 1, F.function_body.compound )
+	show_redirects( D + 1, F.function_body.Redirects )
+}
+
+void show_compound( D: int, C: bash::compound )
+{
+	if C.group {
+		line( D, "group" )
+		show_closed_list( D + 1, C.group.closed_list )
+	}
+	elsif C.subshell {
+		S: bash::subshell = C.subshell
+		line( D, "subshell" )
+		show_newlines( D + 1, S )
+		if S.Only
+			show_and_or( D + 1, S.Only )
+		else {
+			show_statements( D + 1, S.Statements )
+			for A: bash::and_or in child( S.Last )
+				show_and_or( D + 1, A )
+		}
+	}
+	elsif C.arith_command {
+		line( D, "arithmetic" )
+		show_arith( D + 1, C.arith_command.Expr )
+	}
+	elsif C.cond_command {
+		line( D, "conditional" )
+		show_cond_expr( D + 1, C.cond_command.cond_expr )
+	}
+	elsif C.if_command {
+		line( D, "if" )
+		show_closed_list( D + 1, C.if_command.Test )
+		line( D, "then" )
+		show_closed_list( D + 1, C.if_command.Then )
+		for E: bash::elif_part in repeat( C.if_command.Elifs ) {
+			line( D, "elif" )
+			show_closed_list( D + 1, E.Test )
+			line( D, "then" )
+			show_closed_list( D + 1, E.Then )
+		}
+		for E: bash::else_part in child( C.if_command.Else ) {
+			line( D, "else" )
+			show_closed_list( D + 1, E.closed_list )
+		}
+	}
+	elsif C.while_command {
+		if C.while_command.WHILE
+			line( D, "while" )
+		else
+			line( D, "until" )
+		show_closed_list( D + 1, C.while_command.Test )
+		line( D, "do" )
+		show_closed_list( D + 1, C.while_command.Body )
+	}
+	elsif C.for_command {
+		F: bash::for_command = C.for_command
+		if F.identifier {
+			line( D, "for " + $F.identifier )
+			show_for_words( D + 1, F.Words )
+		}
+		else {
+			line( D, "for" )
+			line( D + 1, "init" )
+			show_arith( D + 2, F.Init )
+			line( D + 1, "test" )
+			show_arith( D + 2, F.Test )
+			line( D + 1, "step" )
+			show_arith( D + 2, F.Step )
+		}
+		line( D, "do" )
+		show_closed_list( D + 1, F.for_body.closed_list )
+	}
+	elsif C.select_command {
+		line( D, "select " + $C.select_command.identifier )
+		show_for_words( D + 1, C.select_command.Words )
+		line( D, "do" )
+		show_closed_list( D + 1, C.select_command.for_body.closed_list )
+	}
+	elsif C.case_command
+		show_case( D, C.case_command )
+	else {
+		if C.coproc_command.identifier
+			line( D, "coproc " + $C.coproc_command.identifier )
+		else
+			line( D, "coproc" )
+		show_compound( D + 1, C.coproc_command.compound )
+	}
+}
+
+void show_for_words( D: int, L: bash::for_words? )
+{
+	for W: bash::for_words in child( L ) {
+		show_newlines( D, W )
+		if W.IN {
+			line( D, "in" )
+			for A: bash::word in repeat( W.Words )
+				show_arg( D + 1, "word", A )
+		}
+		show_newlines( D, W.for_separator )
+	}
+}
+
+void show_case( D: int, C: bash::case_command )
+{
+	show_arg( D, "case", C.word )
+	show_newlines( D + 1, C )
+	show_case_items( D + 1, C.Items )
+	if C.Last {
+		line( D + 1, "item" )
+		show_case_patterns( D + 2, C.Last.case_patterns )
+		show_newlines( D + 2, C.Last )
+		if C.Last.closed_list
+			show_closed_list( D + 2, C.Last.closed_list )
+	}
+}
+
+void show_case_items( D: int, L: bash::case_item<* )
+{
+	for Before: bash::case_item<* in child( L )
+		show_case_items( D, Before )
+	for I: bash::case_item in child( L ) {
+		line( D, "item" )
+		show_case_patterns( D + 1, I.case_patterns )
+		show_command_list( D + 1, I.command_list )
+		line( D + 1, $I.case_end )
+		show_newlines( D + 1, I )
+	}
+}
+
+void show_case_patterns( D: int, P: bash::case_patterns )
+{
+	show_pattern_list( D, P.pattern_list )
+}
+
+void show_pattern_list( D: int, L: bash::pattern_list )
+{
+	if L.Before
+		show_pattern_list( D, L.Before )
+	F: bash::pattern_first = L.pattern.pattern_first
+	show_word( D, "pattern", opt_text( F.pattern_lit ), F.part, F.glob, L.pattern.Rest )
+}
+
+#
+# Conditional commands
+#
+
+void show_cond_expr( D: int, E: bash::cond_expr )
+{
+	if E.cond_or {
+		line( D, "||" )
+		show_cond_expr( D + 1, E.Left )
+		show_cond_and_expr( D + 1, E.Right )
+	}
+	else
+		show_cond_and_expr( D, E.Right )
+}
+
+void show_cond_and_expr( D: int, E: bash::cond_and_expr )
+{
+	if E.cond_and {
+		line( D, "&&" )
+		show_cond_and_expr( D + 1, E.Left )
+		show_cond_term( D + 1, E.Right )
+	}
+	else
+		show_cond_term( D, E.Right )
+}
+
+void show_cond_left( D: int, W: bash::cond_left )
+{
+	F: bash::cond_left_first = W.cond_left_first
+	show_word( D, "word", opt_text( F.cond_lit ), F.part, F.glob, W.Rest )
+}
+
+void show_cond_right( D: int, W: bash::cond_right )
+{
+	F: bash::cond_right_first = W.cond_right_first
+	show_word( D, "word", opt_text( F.cond_right_lit ), F.part, F.glob, W.Rest )
+}
+
+void show_cond_term( D: int, T: bash::cond_term )
+{
+	if T.cond_not {
+		line( D, "!" )
+		show_cond_term( D + 1, T.Term )
+	}
+	elsif T.cond_open {
+		line( D, "( )" )
+		show_cond_expr( D + 1, T.cond_expr )
+	}
+	elsif T.cond_unary_op {
+		line( D, "test " + $T.cond_unary_op )
+		show_cond_right( D + 1, T.cond_right )
+	}
+	elsif T.cond_binary_op {
+		line( D, "test " + $T.cond_binary_op )
+		show_cond_left( D + 1, T.cond_left )
+		show_cond_right( D + 1, T.cond_right )
+	}
+	elsif T.cond_match_op {
+		line( D, "test =~" )
+		show_cond_left( D + 1, T.cond_left )
+		line( D + 1, "regex" )
+		for I: bash::regex_item in repeat( T.regex.Items ) {
+			if I.raw_part
+				show_raw_part( D + 2, I.raw_part )
+			elsif I.single_string
+				line( D + 2, "single " + $I )
+			elsif I.regex_open {
+				line( D + 2, "group" )
+				show_group_items( D + 3, I.Items )
+			}
+			else
+				line( D + 2, "text " + $I )
+		}
+	}
+	else
+		show_cond_left( D, T.cond_left )
+}
+
+#
+# The script
+#
+
+void show_top_statements( D: int, L: bash::top_statement<* )
+{
+	for Before: bash::top_statement<* in child( L )
+		show_top_statements( D, Before )
+	for S: bash::top_statement in child( L )
+		show_statement( D, S.statement )
+}
+
+void show_script( D: int, S: bash::script )
+{
+	show_top_statements( D, S.Statements )
+	for A: bash::and_or in child( S.Last )
+		show_and_or( D, A )
+}
+
+parse Script: bash::script( new bash() )[ stdin ]
+
+if !Script {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+show_script( 0, Script )

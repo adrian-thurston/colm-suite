@@ -1,0 +1,10 @@
+include 'bash.lm'
+
+parse Script: bash::script( new bash() )[ stdin ]
+
+if !Script {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+print( Script )

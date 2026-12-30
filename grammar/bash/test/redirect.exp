@@ -1,0 +1,116 @@
+command
+  name a
+  redirect < b
+  redirect > c
+  redirect >> d
+  redirect 2 > e
+  redirect 2 >> f
+  redirect >| g
+  redirect <> h
+command
+  name a
+  redirect &> b
+  redirect &>> c
+command
+  name a
+  redirect 2 >& 1
+  redirect >& 2
+  redirect <& 3
+  redirect >& -
+  redirect 2 >& -
+  redirect 3 <& 4-
+  redirect >&
+    variable $x
+command
+  name a
+  redirect >& 2
+  redirect < /dev/null
+  redirect 3 >& 1
+  redirect > b
+command
+  name a
+  redirect <<< b
+  redirect <<<
+    double "
+      variable $c
+      text  d
+  redirect 3 <<<
+    variable $e
+command
+  name exec
+  redirect {fd} < a
+  redirect {out} >>
+    double "
+      variable $b
+  redirect {fd} >& -
+command
+  redirect > a
+command
+  redirect < a
+  redirect > b
+  name c
+  arg d
+  redirect > e
+  arg f
+command
+  name a
+  redirect >
+    text b
+    variable $c
+    double "
+      text d
+  redirect >
+    double "
+      text e f
+command
+  name a
+  arg 2
+  redirect > b
+  arg a2
+  redirect > c
+  arg a
+  redirect 2 > d
+group
+  command
+    name a
+  redirect > b
+  redirect 2 >& 1
+subshell
+  command
+    name a
+  redirect < b
+  redirect > c
+if
+  command
+    name a
+then
+  command
+    name b
+  redirect < c
+  redirect >> d
+while
+  command
+    name read
+    arg a
+do
+  command
+    name b
+  redirect <
+    process substitution <(
+      command
+        name c
+command
+  name {a}b
+  redirect > c
+  arg {a}
+command
+  name a
+  redirect > b
+command
+  name c
+  redirect < d
+|
+command
+  name e
+  redirect > f
+&

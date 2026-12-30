@@ -1,0 +1,127 @@
+function a
+  group
+    command
+      name b
+function a
+  group
+    command
+      name b
+  redirect > c
+  redirect 2 >& 1
+function a
+  group
+    command
+      name b
+function a
+  subshell
+    command
+      name b
+function a-b.c::d
+  group
+    command
+      name e
+function a
+  if
+    command
+      name b
+  then
+    command
+      name c
+function a
+  conditional
+    word b
+function a
+  arithmetic
+    name b
+function a
+  for b
+    in
+      word c
+  do
+    command
+      name d
+function a
+  group
+    command
+      name b
+function a
+  group
+    command
+      name b
+function a
+  group
+    command
+      name b
+function a
+  subshell
+    command
+      name b
+function a-b
+  group
+    command
+      name c
+function a
+  group
+    function b
+      group
+        command
+          name c
+    command
+      name b
+function a
+  group
+    declaration local
+      assign b =
+        variable $1
+    command
+      name return
+      arg 0
+command
+  name a
+&&
+command
+  name b
+coproc
+  command
+    name a
+coproc
+  command
+    name a
+    arg b
+|
+command
+  name c
+coproc
+  command
+    name a
+    arg
+      double "
+        text b
+    redirect > c
+coproc
+  group
+    command
+      name a
+coproc A
+  group
+    command
+      name a
+coproc A
+  subshell
+    command
+      name b
+  redirect > c
+coproc A
+  while
+    command
+      name b
+  do
+    command
+      name c
+coproc
+  while
+    command
+      name a
+  do
+    command
+      name b

@@ -1,0 +1,123 @@
+#
+# Uses the grammar on its trees: parses fragments, takes trees apart with
+# patterns, and changes a file.
+#
+include 'go.lm'
+
+#
+# Fragments. Any type of the grammar can be parsed. Doing so adds a place for
+# the parser to start, which must not change how it reads a { after a name.
+#
+
+void expression_of( Text: str )
+{
+	parse E: expression[ Text ]
+	if ( ! E )
+		print( "no expression: ", Text, "\n" )
+	elsif ( E.Left )
+		print( "expression: ", $E.Left, " | ", $E.Right, "\n" )
+	else
+		print( "expression: ", $E, "\n" )
+}
+
+expression_of( "a + b * c" )
+expression_of( "a * b + c" )
+expression_of( "a == T{1, 2}" )
+expression_of( '[]p.T{{}, {}}' )
+expression_of( "func() (T) { return x }" )
+expression_of( "a b" )
+
+void statement_of( Text: str )
+{
+	parse S: statement[ Text ]
+	if ( ! S )
+		print( "no statement: ", Text, "\n" )
+	elsif ( S.if_stmt )
+		print( "if: ", $S.if_stmt.condition, " | ", $S.if_stmt.block, "\n" )
+	elsif ( S.for_stmt )
+		print( "for: ", $S.for_stmt.range_clause, " | ", $S.for_stmt.block, "\n" )
+	else
+		print( "statement: ", $S, "\n" )
+}
+
+statement_of( "if x == T { }" )
+statement_of( "if (x == T{ }) { }" )
+statement_of( "if x == T{ } { }" )
+statement_of( "for range p.T { }" )
+statement_of( "x := T{ }" )
+
+parse T: type[ 'map[string][]func(a, b int) (p.T, error)' ]
+print( "type: ", $T.type_lit.map_type.Value, "\n" )
+
+parse Arrow: type[ "chan <-chan int" ]
+switch Arrow.type_lit.chan_type
+	case Send [`chan `<- Of: type]
+		print( "send channel of: ", $Of, "\n" )
+
+#
+# Patterns, on a file.
+#
+
+parse P: program[ stdin ]
+if ( ! P ) {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+for I: import_spec in P {
+	if match I [Path: string_lit]
+		print( "imports ", $Path, "\n" )
+}
+
+for I: if_stmt in P {
+	if match I "if err != nil { return err }"
+		print( "returns err\n" )
+}
+
+for C: call_expr in P {
+	if match C "fmt.[Name: id]( [Args: expression_list] )"
+		print( "calls fmt's ", $Name, " with ", $Args, "\n" )
+}
+
+# A newline is a semicolon here, so match any with SEMI.
+for S: statement_semi in P {
+	if match S [Step: inc_dec_stmt SEMI]
+		print( "steps ", $Step, "\n" )
+}
+
+#
+# Changes. In the text of a constructor, a semicolon has to be written.
+#
+
+# Rename a function, and the calls to it.
+for F: function_decl in P {
+	if ( $F.id == "helper" )
+		F.id = cons id "assist"
+}
+for C: call_expr in P {
+	if match C "helper [A: arguments]"
+		C = cons call_expr "assist[A]"
+}
+
+# x == nil becomes isNil(x).
+for E: expression in P {
+	if match E [X: expression "== nil"]
+		E = cons expression "isNil([^X])"
+}
+
+# Put a call at the start of every if and every function.
+for I: if_stmt in P {
+	Block: block = I.block
+	I.block = cons block "{ enter(); [^Block] }"
+}
+
+for F: function_body in P {
+	Block: block = F.block
+	F = cons function_body "{\n	defer leave();\n	[^Block]\n}"
+}
+
+print( P )
+
+parse Again: program[ %P ]
+if ( ! Again )
+	print( "the changed file doesn't parse: ", error, "\n" )

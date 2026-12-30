@@ -1,0 +1,66 @@
+open M
+open! M.N
+open F(X)
+include S
+include S with type t := int
+  module_type_with: [S] [with] [type t := int]
+  with_constraint: [type] [t] [:=] [int]
+include module type of M
+val x : int
+val f : int -> ?x:int -> y:int -> int
+  function_type: [int] [->] [?x:int -> y:int -> int]
+  function_type: [?x:int] [->] [y:int -> int]
+  function_type: [y:int] [->] [int]
+val f : 'a 'b. 'a -> 'b
+  function_type: ['a] [->] ['b]
+val ( + ) : int -> int -> int
+  function_type: [int] [->] [int -> int]
+  function_type: [int] [->] [int]
+val ( let* ) : 'a t -> ('a -> 'b t) -> 'b t
+  function_type: ['a t] [->] [('a -> 'b t) -> 'b t]
+  function_type: [('a -> 'b t)] [->] ['b t]
+  function_type: ['a] [->] ['b t]
+  atomic_type: ['a] [t]
+  atomic_type: [(] ['a -> 'b t] [)]
+  atomic_type: ['b] [t]
+  atomic_type: ['b] [t]
+val x : int [@@deprecated "use y"]
+"use y"
+external f : int -> int = "f" "g"
+  function_type: [int] [->] [int]
+type t
+type 'a t = A of 'a | B : int -> int t
+  atomic_type: [int] [t]
+  constr_decl: [A] [of 'a]
+  constr_decl: [B] [: int -> int t]
+type t = private { x : int }
+  field_decl: [x] [:] [int]
+type t += A of int
+  constr_decl: [A] [of int]
+type t := int and u := string
+exception E of int
+  constr_decl: [E] [of int]
+module M : S
+module M : sig end
+module M (X : S) () : T
+module M = N
+module M := N.O
+module _ : S
+module rec M : S and N : T
+module type S
+module type S = sig val x : int end
+val x : int
+module type S := T
+class c : int -> object method m : int end
+  class_type: [int] [->] [object method m : int end]
+  class_sig_field: [method] [m] [:] [int]
+class virtual ['a] c : d and e : ['a] f
+class type c = object inherit d method x : int end
+  class_sig_field: [inherit] [d]
+  class_sig_field: [method] [x] [:] [int]
+[@@@a]
+[%%a x]
+x
+val y : t
+val z : t
+(** An interface. *)

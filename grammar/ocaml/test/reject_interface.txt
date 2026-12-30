@@ -1,0 +1,10 @@
+val x
+val x : int=1
+open M;;let x = 1
+type t =
+module M = struct end
+module M : sig val x : int
+external f : int
+exception E of int=F
+class c = object end
+open M;;x

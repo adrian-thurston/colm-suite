@@ -1,1305 +1,1007 @@
+#
+# A grammar for Rust, 2021 edition, with the let chains of 2024.
+#
+# Include this file, then parse a `program`. Whitespace and comments, doc
+# comments too, are ignored text: the tree keeps them, so an unchanged tree
+# prints as the input it was parsed from.
+#
+# The types most useful for matching and constructing:
+#
+#   item, assoc_item  what a module, a trait or an impl holds
+#   statement         an item, a let or an expression in a block
+#   expr              any expression
+#   op_expr           an expression without an assignment, closure or jump on
+#                     the outside: the operand of an operator
+#   postfix           the target of a call, an index, a method, a field or `?`
+#   type, pattern     types and patterns
+#   macro_call        a macro's arguments are kept as a tree of tokens
+#
+# The grammar accepts somewhat more than Rust does. It leaves to the compiler
+# what the compiler checks after parsing, such as which qualifiers a function
+# can have, or that a method's self comes first.
+#
+
+#
+# Parsing modes
+#
+# Some of what Rust allows depends on what surrounds it. The modes are kept on
+# a stack, which the actions of the grammar push and pop, and which colm
+# restores when it backtracks.
+#
+
+# Struct literals are allowed, `let` is not an expression.
+global ModePlain: int = 0
+
+# The head of an if, while, match or for: `x {` starts the body, not a struct
+# literal. A `let` can be a condition.
+global ModeHead: int = 1
+
+# The guard of a match arm: struct literals and `let` are both allowed.
+global ModeGuard: int = 2
+
+global Modes: list<int> = new list<int>()
+
+int mode()
+{
+	if Modes->length == 0
+		return ModePlain
+	return Modes->top
+}
+
+#
+# Tokens
+#
+
+# The number of characters that close the raw string being scanned.
+global RawCloseLength: int = 0
+
+rl ident_start / [A-Za-z_] | 0x80 .. 0xff /
+rl ident_char  / ident_start | [0-9] /
+
+# Block comments nest. A pattern can't count, so this stops at four deep.
+rl comment_text / any* -- ( '/*' | '*/' ) /
+rl comment1 / '/*' comment_text '*/' /
+rl comment2 / '/*' comment_text ( comment1 comment_text )* '*/' /
+rl comment3 / '/*' comment_text ( comment2 comment_text )* '*/' /
+rl comment4 / '/*' comment_text ( comment3 comment_text )* '*/' /
+
+rl digits    / [0-9] [0-9_]* /
+rl exponent  / [eE] [+\-]? '_'* digits /
+
 lex
-	literal `as `break `const `continue `crate
-	literal `$crate `dyn `else `enum `extern
-	literal `false `fn `for `if `impl `in `let
-	literal `loop `macro_rules `match `mod `move
-	literal `mut `pub `ref `return `self `static
-	literal `struct `super `trait `true `type
-	literal `unsafe `use `where `while
+	literal `as `async `await `break `const `continue `crate `dyn `else `enum
+	literal `extern `false `fn `for `if `impl `in `let `loop `macro_rules
+	literal `match `mod `move `mut `pub `ref `return `self `Self `static
+	literal `struct `super `trait `true `type `unsafe `use `where `while
 
-	literal `; `: `:: `( `) `{ `} `[ `] `< `>
-	literal `. `, `@ `-> `=> `?
-	literal `- `+ `/ `* `% `! `^ `| `&
+	literal `( `) `{ `} `[ `]
+	literal `; `: `:: `, `. `@ `# `$ `? `~ `_
+	literal `-> `=> `... `..=
 
-	literal `<< `== `!= `>= `<= `|| `&&
-	literal `.. `..= `...
-	literal `= `+= `-= `*= `/= `%= `&= `|= `^= `<<= `>>=
+	literal `+ `- `* `/ `% `^ `! `& `|
+	literal `<< `>> `&& `||
+	literal `== `!= `< `> `<= `>=
+	literal `= `+= `-= `*= `/= `%= `^= `&= `|= `<<= `>>=
 
-	literal `# `_
+	token id       / 'r#'? ident_start ident_char* /
+	token lifetime / "'" ident_start ident_char* /
 
-	token id       / [A-Za-z_] [A-Za-z_0-9]* /
-	token string   / 'b'? '"' ( [^\"] | '\\' any )* '"' /
-	token char     / 'b'? "'" ( [^\'] | '\\' any )  "'" /
-	token lifetime / "'" id /
-	token number   /
-		(
-			[0-9] [_0-9]* |
-			'0x' [_a-fA-F0-9]+ |
-			'0b' [_0-1]+ |
-			'0o' [_0-7]+
-		)
-		( ( 'u' | 'i' ) [a-z0-9]+ )?
-	/
+	token string   / [bc]? '"' ( [^"\\] | '\\' any )* '"' /
+	token char
+		/ 'b'? "'" ( [^'\\\n] | 0x80 .. 0xff{2,} | '\\' [^u] | '\\x' xdigit{2} |
+			'\\u{' [0-9a-fA-F_]+ '}' ) "'" /
 
-	rl float_exponent
-		/ ( [eE] [+\-]? [0-9_]* [0-9] [0-9_]* )? /
-
-	rl float_suffix
-		/ ( 'f32' | 'f64' )? /
-
-	# Handles: DEC_LITERAL . (not immediately followed by ., _ or an identifier)
-	token hanging_float
-		/ [0-9]+ '.' [^0-9._a-zA-Z] /
-		{
-			Float: str = input->pull( match_length - 1 )
-			input->push( make_token( typeid<float>, Float )  )
-		}
-
-	token float/
-		[0-9]+ float_exponent |
-		[0-9]+ '.' [0-9]+ float_exponent? |
-		[0-9]+ ( '.' [0-9]+ )? float_exponent? float_suffix
-	/
-	
-	# Raw open. Rest handled in a its own lexical region.
-	token raw_open / 'r' '#' * '"' /
+	# The text of a raw string is scanned in a lexical region of its own.
+	token raw_open / [bc]? 'r' '#'* '"' / -ni
 	{
-		# Stash the length (not including r) for comparison against potential
-		# close strings.
-		RawOpenLength = match_length - 1
-		RawOpen: str = input->pull( match_length )
-		input->push( make_token( typeid<raw_open>, RawOpen )  )
+		RawCloseLength = match_length - 1
+		if match_text.prefix( 1 ) != 'r'
+			RawCloseLength = match_length - 2
+		input->push( make_token( typeid<raw_open>, input->pull( match_length ) ) )
 	}
 
-	ignore / "//" [^\n]* '\n' /
-	ignore / "/*" any* :>> "*/" /
-	ignore / [ \t\n]+ /
+	# Integers in any base, with any suffix.
+	token number / digits ( [A-Za-z] [A-Za-z0-9_]* )? /
+
+	token float
+		/ digits '.' digits exponent? ( [A-Za-z] [A-Za-z0-9_]* )? |
+			digits exponent ( [A-Za-z] [A-Za-z0-9_]* )? /
+
+	# A float with nothing after the dot, as in `1.`. In `1..2` and `1.max(2)`
+	# the dot isn't part of the number.
+	token hanging_float / digits '.' ( any - ( ident_char | '.' ) ) /
+	{
+		input->push( make_token( typeid<float>, input->pull( match_length - 1 ) ) )
+	}
+
+	token dotdot / '..' /
+
+	# In the head of a for or a match, a brace after a range starts the body.
+	# There it's a range with no end.
+	token dotdot_brace / '..' [ \t\r\n]* '{' /
+	{
+		if mode() == ModeHead
+			input->push( make_token( typeid<dotdot_end>, input->pull( 2 ) ) )
+		else
+			input->push( make_token( typeid<dotdot>, input->pull( 2 ) ) )
+	}
+
+	token dotdot_end //
+
+	ignore shebang       / '#!/' [^\n]* /
+	ignore line_comment  / '//' [^\n]* /
+	ignore block_comment / comment4 /
+	ignore whitespace    / [ \t\r\n]+ /
 end
 
-# Raw strings.
+# Only the first character of an operator, where the grammar wants just that:
+# the `>>` that closes `Vec<Vec<u8>>`, the `<<` of `Vec<<T as A>::B>` and the
+# `&&` of `&&str`. The scanner tries this region when the operator from the one
+# above doesn't parse.
+lex
+	token lt_split / '<<' /
+		{ input->push( make_token( typeid<lt_split>, input->pull( 1 ) ) ) }
+	token gt_split / '>>' | '>=' | '>>=' /
+		{ input->push( make_token( typeid<gt_split>, input->pull( 1 ) ) ) }
+	token amp_split / '&&' /
+		{ input->push( make_token( typeid<amp_split>, input->pull( 1 ) ) ) }
+end
+
+# The field of a tuple. In `x.0.1` the scanner would otherwise read a float.
+lex
+	token tuple_index / [0-9]+ /
+end
+
+# The rest of a raw string, after its opening quote.
+lex
+	token raw_close / '"' '#'* / -ni
+	{
+		# With fewer #s than the string was opened with it's text. Any extra
+		# ones aren't part of the string.
+		if match_length >= RawCloseLength
+			input->push( make_token( typeid<raw_close>, input->pull( RawCloseLength ) ) )
+		else
+			input->push( make_token( typeid<raw_text>, input->pull( match_length ) ) )
+	}
+
+	token raw_text / [^"]+ / -ni
+end
+
+#
+# Operator precedence, lowest first. Assignment is below all of these, and the
+# unary and postfix operators are above. Those have defs of their own. The `=`
+# here is the one in `if let P = x && y`.
+#
+
+nonassoc dotdot, dotdot_end, `..=
+left `||
+left `&&
+nonassoc `=
+nonassoc `== , `!= , `< , `> , `<= , `>=
+left `|
+left `^
+left `&
+left `<< , `>>
+left `+ , `-
+left `* , `/ , `%
+left `as
+
+#
+# Common parts
+#
+
 def raw_string
-	[raw_open raw_content* raw_close]
+	[raw_open raw_text* raw_close]
 
-global RawOpenLength: int = 0
+def literal_value
+	[number]
+|	[float]
+|	[string]
+|	[char]
+|	[raw_string]
+|	[`true]
+|	[`false]
 
-# Lexical region dedicated to raw strings. Attempts to close by matching
-# candidates and then testing the length.
-lex 
-	token raw_close / '"' '#'* /
-	{
-		# Check the length. We use >= to match the close because rust is lazy
-		# in matching it. If it is longer we just chop it. Probably will result
-		# in a parse error.
-		if match_length >= RawOpenLength {
-			# Chop it by using RawOpenLength in the pull from input.
-			Candidate: str = input->pull( RawOpenLength )
-			input->push( make_token( typeid<raw_close>, Candidate )  )
-		}
-		else {
-			# Otherwise just send it as raw content.
-			Candidate: str = input->pull( match_length )
-			input->push( make_token( typeid<raw_content>, Candidate )  )
-		}
-	}
+def lt
+	[`<]
+|	[lt_split]
 
-	# Content, send out strings not containing # or ". Or single such chars
-	# that are not part of a sequence that is first matched by close candidate.
-	token raw_content / [^"#]+ | any /
-end
+def gt
+	[`>]
+|	[gt_split]
 
-namespace attr
-	lex
-		token id       / [A-Za-z_] [A-Za-z_0-9]* /
-		token string   / '"' ( [^\"] | '\\' any )* '"' /
-		token char     / "'" ( [^\'] | '\\' any )  "'" /
-		token lifetime / "'" id /
-		token number   / [0-9]+ /
-		token float    / [0-9]+ '.' [0-9]+ /
+def amp
+	[`&]
+|	[amp_split]
 
-		literal `[ `]
+# Brackets that can have expressions in them. What is inside is plain, whatever
+# is around it.
+def paren_open
+	[`(] { Modes->push( ModePlain ) }
 
-		ignore / "//" [^\n]* '\n' /
-		ignore / "/*" any* :>> "*/" /
-		ignore / [ \t\n]+ /
+def paren_close
+	[`)] { Modes->pop() }
 
-		token sym      / any /
-	end
+def bracket_open
+	[`[] { Modes->push( ModePlain ) }
 
-	def item
-		[id]
-	|	[string]
-	|	[char]
-	|	[lifetime]
-	|	[number]
-	|	[float]
-	|	[sym]
-	|	[_list]
+def bracket_close
+	[`]] { Modes->pop() }
 
-	def _list
-		[ `[ item* `] ]
-end
+def brace_open
+	[`{] { Modes->push( ModePlain ) }
 
-def attribute
-	[`# `! attr::_list]
-|	[`# attr::_list]
+def brace_close
+	[`}] { Modes->pop() }
 
-namespace macro
-	lex
-		token id       / [A-Za-z_] [A-Za-z_0-9]* /
-		token string   / '"' ( [^\"] | '\\' any )* '"' /
-		token char     / "'" ( [^\'] | '\\' any )  "'" /
-		token lifetime / "'" id /
-		token number   / [0-9]+ /
-		token float    / [0-9]+ '.' [0-9]+ /
+# Identifiers that are keywords only where the grammar looks for them.
+def union_word
+	[id] { if $r1 != 'union' { reject } }
 
-		literal `( `) `[ `] `{ `} `;
+def raw_word
+	[id] { if $r1 != 'raw' { reject } }
 
-		ignore / "//" [^\n]* '\n' /
-		ignore / "/*" any* :>> "*/" /
-		ignore / [ \t\n]+ /
-
-		token sym      / any /
-	end
-
-	def item
-		[id]
-	|	[string]
-	|	[char]
-	|	[lifetime]
-	|	[number]
-	|	[float]
-	|	[sym]
-	|	[macro]
-	|	[`;]
-
-	def macro_semi
-		[ `( item* `) `; ]
-	|	[ `[ item* `] `; ]
-	|	[ `{ item* `} ]
-
-	def macro
-		[ `( item* `) ]
-	|	[ `[ item* `] ]
-	|	[ `{ item* `} ]
-end
-
-def macro_invocation
-	[simple_path `! macro::macro]
-
-def macro_invocation_semi
-	[simple_path `! macro::macro_semi]
+def safe_word
+	[id] { if $r1 != 'safe' { reject } }
 
 #
-# Macro Defition
+# Macros and attributes
 #
 
-def macro_matcher
-	[macro::macro]
+def paren_tree
+	[`( token_tree* `)]
 
-def macro_transcriber
-	[macro::macro]
+def bracket_tree
+	[`[ token_tree* `]]
+
+def brace_tree
+	[`{ token_tree* `}]
+
+def delim_tree
+	[paren_tree]
+|	[bracket_tree]
+|	[brace_tree]
+
+# These are the tokens the rest of the grammar uses, so a change to every `id`
+# reaches the arguments of macros.
+def token_tree
+	[delim_tree]
+|	[id] | [lifetime] | [literal_value]
+|	[`as] | [`async] | [`await] | [`break] | [`const] | [`continue] | [`crate]
+|	[`dyn] | [`else] | [`enum] | [`extern] | [`fn] | [`for] | [`if] | [`impl]
+|	[`in] | [`let] | [`loop] | [`macro_rules] | [`match] | [`mod] | [`move]
+|	[`mut] | [`pub] | [`ref] | [`return] | [`self] | [`Self] | [`static]
+|	[`struct] | [`super] | [`trait] | [`type] | [`unsafe] | [`use] | [`where]
+|	[`while]
+|	[`;] | [`:] | [`::] | [`,] | [`.] | [`@] | [`#] | [`$] | [`?] | [`~] | [`_]
+|	[`->] | [`=>] | [`...] | [`..=] | [dotdot] | [dotdot_end]
+|	[`+] | [`-] | [`*] | [`/] | [`%] | [`^] | [`!] | [`&] | [`|]
+|	[`<<] | [`>>] | [`&&] | [`||]
+|	[`==] | [`!=] | [`<] | [`>] | [`<=] | [`>=]
+|	[`=] | [`+=] | [`-=] | [`*=] | [`/=] | [`%=] | [`^=] | [`&=] | [`|=]
+|	[`<<=] | [`>>=]
+
+def macro_call
+	[expr_path `! paren_tree]
+|	[expr_path `! bracket_tree]
+
+# With braces, a macro is a whole statement or item, and needs no semicolon.
+def macro_block
+	[expr_path `! brace_tree]
 
 def macro_rule
-	[macro_matcher `=> macro_transcriber]
+	[Matcher: delim_tree `=> Body: delim_tree]
 
-def macro_rules_tail
-	[macro_rules_tail `; macro_rule]
+def macro_rule_list
+	[macro_rule `; macro_rule_list]
+|	[macro_rule]
 |	[]
 
-def macro_rules
-	[macro_rule macro_rules_tail `;`?]
+def macro_definition
+	[`macro_rules `! id `{ macro_rule_list `}]
+|	[`macro_rules `! id `( macro_rule_list `) `;]
+|	[`macro_rules `! id `[ macro_rule_list `] `;]
 
-def macro_rules_def
-	[`( macro_rules `) `;]
-|	[`[ macro_rules `] `;]
-|	[`{ macro_rules `}]
+def outer_attr
+	[`# bracket_tree]
 
-def macro_rules_definition
-	[`macro_rules `! id macro_rules_def]
+def inner_attr
+	[`# `! bracket_tree]
 
 #
-# Use statments
+# Paths
 #
 
-
-def simple_path_segment
+def path_ident
 	[id]
-|	[`super]
 |	[`self]
+|	[`Self]
+|	[`super]
 |	[`crate]
-|	[`$crate]
-
-def sp_tail
-	[sp_tail `:: simple_path_segment]
-|	[]
 
 def simple_path
-	[opt_sep simple_path_segment sp_tail]
+	[path_ident]
+|	[path_ident `:: simple_path]
 
-def use_list_tail
-	[use_list_tail `, use_tree]
+# `<T as Trait>`, which a path can start with.
+def qualified_self
+	[lt type `as type_path gt]
+|	[lt type gt]
+
+def expr_path_rest
+	[`:: path_ident]
+|	[`:: generic_args]
+
+# In an expression or a pattern, generic arguments need a `::` before them.
+def expr_path
+	[path_ident expr_path_rest*]
+|	[`:: path_ident expr_path_rest*]
+|	[qualified_self expr_path_rest+]
+
+def type_path_rest
+	[`:: path_ident]
+|	[`:: generic_args]
+|	[generic_args]
+
+# The arguments of `Fn(A, B) -> C`.
+def fn_trait_args
+	[`( type_list `) return_type?]
+
+def type_path
+	[path_ident type_path_rest* fn_trait_args?]
+|	[`:: path_ident type_path_rest* fn_trait_args?]
+|	[qualified_self type_path_rest+]
+
+#
+# Generics
+#
+
+def const_arg
+	[literal_value]
+|	[`- number]
+|	[`- float]
+|	[block]
+
+def generic_arg
+	[lifetime]
+|	[id generic_args? `= type]
+|	[id generic_args? `= const_arg]
+|	[id generic_args? `: bounds]
+|	[type]
+|	[const_arg]
+
+def generic_arg_list
+	[generic_arg `, generic_arg_list]
+|	[generic_arg]
 |	[]
 
-def use_path_opt
-	[simple_path `::]
-|	[`::]
+def generic_args
+	[lt generic_arg_list gt]
+
+def for_lifetimes
+	[`for generics]
+
+def trait_bound
+	[for_lifetimes? type_path]
+|	[`? for_lifetimes? type_path]
+|	[`( trait_bound `)]
+
+def bound
+	[lifetime]
+|	[trait_bound]
+|	[`use generic_args]
+
+def bounds
+	[bound `+ bounds]
+|	[bound `+]
+|	[bound]
+
+def colon_bounds
+	[`: bounds]
+|	[`:]
+
+def generic_param
+	[outer_attr* lifetime colon_bounds?]
+|	[outer_attr* id colon_bounds? type_default?]
+|	[outer_attr* `const id `: type const_default?]
+
+def type_default
+	[`= type]
+
+def const_default
+	[`= const_arg]
+|	[`= type]
+
+def generic_param_list
+	[generic_param `, generic_param_list]
+|	[generic_param]
 |	[]
 
-def use_as_opt
-	[`as id]
-|	[`as `_]
+def generics
+	[lt generic_param_list gt]
+
+def where_predicate
+	[lifetime colon_bounds]
+|	[for_lifetimes? type colon_bounds]
+
+def where_list
+	[where_predicate `, where_list]
+|	[where_predicate]
 |	[]
 
-def use_tree
-	[use_path_opt `*]
-|	[use_path_opt `{ use_tree use_list_tail `,`? `}]
-|	[simple_path use_as_opt]
+def where_clause
+	[`where where_list]
 
-def use_declaration
-	[`use use_tree `;]
+#
+# Types
+#
+
+def return_type
+	[`-> type]
+
+def type_list
+	[type `, type_list]
+|	[type]
+|	[]
+
+def fn_type_param
+	[outer_attr* id `: type]
+|	[outer_attr* `_ `: type]
+|	[outer_attr* type]
+|	[outer_attr* `...]
+
+def fn_type_param_list
+	[fn_type_param `, fn_type_param_list]
+|	[fn_type_param]
+|	[]
+
+def fn_type
+	[fn_qualifier* `fn `( fn_type_param_list `) return_type?]
+|	[for_lifetimes fn_qualifier* `fn `( fn_type_param_list `) return_type?]
+
+# A parenthesized type is a tuple with one item and no comma.
+def type
+	[type_path]
+|	[type_path `! delim_tree]
+|	[amp lifetime? `mut`? type]
+|	[`* `const type]
+|	[`* `mut type]
+|	[bracket_open type bracket_close]
+|	[bracket_open type `; expr bracket_close]
+|	[`( type_list `)]
+|	[`dyn bounds]
+|	[`impl bounds]
+|	[fn_type]
+|	[`!]
+|	[`_]
 
 #
 # Patterns
 #
 
 def literal_pattern
-	[`true]
-|	[`false]
-|	[char]
-|	[string]
-|	[raw_string]
-|	[`-`? number]
-|	[`-`? float]
+	[literal_value]
+|	[`- number]
+|	[`- float]
 
-def identifier_pattern
-	[`ref`? `mut`? id]
-|	[`ref`? `mut`? id `@ pattern]
-
-def wildcard_pattern
-	[`_]
-
-def range_pattern_bound
+def pattern_bound
 	[literal_pattern]
+|	[expr_path]
 
 def range_pattern
-	[range_pattern_bound `..= range_pattern_bound]
-|	[range_pattern_bound `... range_pattern_bound]
+	[pattern_bound `..= pattern_bound]
+|	[pattern_bound `... pattern_bound]
+|	[pattern_bound dotdot pattern_bound]
+|	[pattern_bound dotdot]
+|	[`..= pattern_bound]
+|	[dotdot pattern_bound]
 
-def reference_pattern
-	[`& `mut`? pattern]
-|	[`&& `mut`? pattern]
+def at_pattern
+	[`@ simple_pattern]
 
-#
-# struct pattern
-#
-def struct_pattern_field
-	[number `: pattern]
-|	[id `: pattern]
-|	[`ref`? `mut`? id]
+def ident_pattern
+	[id at_pattern?]
+|	[`mut id at_pattern?]
+|	[`ref id at_pattern?]
+|	[`ref `mut id at_pattern?]
 
-def struct_pattern_fields
-	[struct_pattern_fields `, struct_pattern_field]
-|	[struct_pattern_field]
+# A name on its own can be a constant or a new variable. Only the compiler can
+# tell, so it is always an ident_pattern.
+def path_pattern
+	[expr_path] { if match r1 [id] { reject } }
 
-def struct_pattern_et_cetera
-	[`..]
+def field_pattern
+	[outer_attr* id `: pattern]
+|	[outer_attr* number `: pattern]
+|	[outer_attr* id]
+|	[outer_attr* `mut id]
+|	[outer_attr* `ref id]
+|	[outer_attr* `ref `mut id]
+|	[outer_attr* dotdot]
 
-def struct_pattern_elements
-	[struct_pattern_fields]
-|	[struct_pattern_fields `, ]
-|	[struct_pattern_fields `, struct_pattern_et_cetera]
-|	[struct_pattern_et_cetera]
-
-def opt_struct_pattern_elements
-	[struct_pattern_elements]
+def field_pattern_list
+	[field_pattern `, field_pattern_list]
+|	[field_pattern]
 |	[]
-
-def struct_pattern
-	[path_in_expression `{ opt_struct_pattern_elements `}]
-
-def tuple_struct_item
-	[pattern]
-|	[`..]
-
-def tuple_struct_items
-	[tuple_struct_items `, tuple_struct_item]
-|	[tuple_struct_item]
-
-def tuple_struct_pattern
-	[path_in_expression `( tuple_struct_items `,`? `)]
-
-def tuple_pattern_item
-	[pattern]
-|	[`..]
-
-def tuple_pattern_items
-	[tuple_pattern_items `, tuple_pattern_item]
-|	[tuple_pattern_item]
-
-def tuple_pattern
-	[`( `)]
-|	[`( tuple_pattern_item `, `)]
-|	[`( tuple_pattern_item `, tuple_pattern_items `,`? `)]
-
-def grouped_pattern
-	[`( pattern `)]
 
 def pattern_list
-	[pattern_list `, pattern]
+	[pattern `, pattern_list]
 |	[pattern]
+|	[]
 
-#
-# Grammar doesnt seem to support empty slice patterns, but found some code
-# allowing it.
-#
-def slice_pattern
-	[`[ pattern `, pattern_list `,`? `]]
-|	[`[ pattern `, `]]
-|	[`[ pattern `]]
-|	[`[ `]]
+# A pattern with no `|` on the outside.
+def simple_pattern
+	[literal_pattern]
+|	[ident_pattern]
+|	[`_]
+|	[dotdot]
+|	[range_pattern]
+|	[amp simple_pattern]
+|	[amp `mut simple_pattern]
+|	[expr_path `{ field_pattern_list `}]
+|	[expr_path `( pattern_list `)]
+|	[`( pattern_list `)]
+|	[`[ pattern_list `]]
+|	[path_pattern]
+|	[macro_call]
+|	[macro_block]
+|	[`const block]
 
-def path_pattern
-	[path_in_expression]
-|	[qualified_path_in_expression]
+def pattern_alt
+	[`| simple_pattern]
 
 def pattern
-	[literal_pattern]
-|	[identifier_pattern]
-|	[wildcard_pattern]
-|	[range_pattern]
-|	[reference_pattern]
-|	[struct_pattern]
-|	[tuple_struct_pattern]
-|	[tuple_pattern]
-|	[grouped_pattern]
-|	[slice_pattern]
-|	[path_pattern]
-
-# Range Pattern
-
+	[simple_pattern pattern_alt*]
+|	[`| simple_pattern pattern_alt*]
 
 #
-# Match Expressions.
+# Expressions
 #
 
-def match_expression
-	[`match expression `{ match_arms? `}]
-
-def match_arms_last
-	[match_arm `=> block_expression `,`?]
-|	[match_arm `=> expression `,`?]
-
-def match_arms_first_case
-	[match_arm `=> block_expression `,`?]
-|	[match_arm `=> expression `,]
-
-def match_arms_first_list
-	[match_arms_first_list match_arms_first_case]
-|	[]
-
-def match_arms
-	[match_arms_first_list match_arms_last]
-
-def match_arm
-	[match_arm_patterns opt_match_arm_guard]
-
-def match_arms_pattern_tail
-	[match_arms_pattern_tail `| pattern]
-|	[]
-
-def match_arm_patterns
-	[`|`? pattern match_arms_pattern_tail]
-
-def opt_match_arm_guard
-	[`if expression]
-|	[]
-
-#
-# Return expressions
-#
-def return_expression
-	[`return expression]
-|	[`return]
-
-#
-# Break expression
-#
-def break_expression
-	[`break expression]
-|	[`break lifetime expression]
-|	[`break lifetime]
-|	[`break]
-
-#
-# Continue expression
-#
-def continue_expression
-	[`continue lifetime]
-|	[`continue]
-
-#
-# Generic Args
-#
-
-def lifetime_tail
-	[lifetime_tail `, lifetime]
-|	[]
-
-def lifetime_list
-	[lifetime lifetime_tail]
-
-def opt_type_params
-	[`< lifetime_list `,`? `>]
-|	[`< type_list `,`? `>]
-|	[`< lifetime_list `, type_list `,`? `>]
-|	[]
-
-
-#
-# Function declaration
-#
-
-def opt_return
-	[]
-|	[ `-> type]
-
-def extern_abi
-	[`extern string]
-
-def function_qualifiers
-	[`const ? `unsafe ? extern_abi?]
-
-def function_param
-	[pattern `: type]
-
-def func_param_tail
-	[func_param_tail `, function_param]
-|	[]
-
-def function_parameters
-	[function_param func_param_tail `,`?]
-
-def function
-	[
-		function_qualifiers `fn id opt_generics `( function_parameters? `)
-		opt_return opt_where_clause block_expression
-	]
-
-#
-# Method declaration
-#
-
-def self_param
-	[`mut`? `self]
-|	[`& `mut`? `self]
-|	[`& lifetime `mut`? `self]
-|	[`mut`? `self `: type]
-
-def opt_method_params
-	[`, function_parameters]
-|	[`,]
-|	[]
-
-def method
-	[
-		function_qualifiers `fn id opt_generics `( self_param opt_method_params `)
-		opt_return opt_where_clause block_expression
-	]
-
-#
-# Types
-#
-
-def qual_tail
-	[qual_tail `:: id]
-|	[]
-
-def qual_id
-	[id qual_tail]
-
-def type_id
-	[id opt_type_params]
-
-def type_path_segment
-	[path_ident_segment `:: ? generic_args]
-|	[path_ident_segment `:: ? type_path_fn]
-|	[path_ident_segment `:: ?]
-
-def type_path_fn
-	[`( type_path_fn_inputs? `) opt_arrow_type]
-
-def opt_arrow_type
-	[`-> type]
-|	[]
-
-def type_path_fn_inputs
-	[type_list `,`?]
-
-def type_path_tail
-	[type_path_tail `:: type_path_segment]
-|	[]
-
-def opt_sep
-	[`::]
-|	[]
-
-def type_path
-	[opt_sep type_path_segment type_path_tail]
-
-def opt_lifetime
-	[lifetime]
-|	[]
-
-def array_type
-	[`[ type `; expression `]]
-
-def slice_type
-	[`[ type `]]
-
-def raw_pointer_type
-	[`* `mut type_no_bounds]
-|	[`* `const type_no_bounds]
-
-def tuple_type
-	[`( `)]
-|	[`( type `, `)]
-|	[`( type `, type_list `,`? `)]
-
-def trait_object_type
-	[`dyn ? type_param_bounds]
-
-def impl_trait_type
-	[`impl type_param_bounds]
-
-def impl_trait_type_one_bound
-	[`impl trait_bound]
-
-def qualified_path_type
-	[`< type `as type_path `>]
-|	[`< type `>]
-
-def type_path_segment_list
-	[]
-
-def qualified_path_in_type
-	[qualified_path_type type_path_tail]
-
-#
-# Bare Function Type
-#
-
-def bare_function_return_type
-	[`-> type_no_bounds]
-
-def function_parameters_maybe_named_variadic
-	[maybe_named_function_parameters]
-|	[maybe_named_function_parameters_variadic]
-
-def maybe_named_param_tail
-	[maybe_named_param_tail `, maybe_named_param]
-|	[]
-
-def maybe_named_function_parameters
-	[maybe_named_param maybe_named_param_tail `,`?]
-
-def maybe_named_param
-	[id `: type]
-|	[`_ `: type]
-|	[type]
-
-def maybe_named_function_parameters_variadic
-	[maybe_named_param maybe_named_param_tail `, `...]
-
-def bare_function_type
-	[
-		for_lifetimes? function_qualifiers `fn
-		`( function_parameters_maybe_named_variadic? `) bare_function_return_type?
-	]
-
-#
-# Type
-#
-
-def type
-	[type_no_bounds]
-|	[impl_trait_type]
-|	[trait_object_type]
-
-def type_no_bounds
-	[impl_trait_type_one_bound]
-|	[type_path]
-|	[array_type]
-|	[slice_type]
-|	[raw_pointer_type]
-|	[`& opt_lifetime type]
-|	[`& `mut type]
-|	[`& lifetime `mut type]
-|	[tuple_type]
-|	[`_]
-|	[`!]
-|	[qualified_path_in_type]
-|	[bare_function_type]
-
-def type_list
-	[type_list `, type]
-|	[type]
-
-def opt_type
-	[`: type]
-|	[]
-
-def let_rvalue
-	[expression]
-|	[`{ statements `}]
-
-def expr_tail
-	[expr_tail `, expression]
-|	[]
-
+# The elements of a call, a tuple or an array. A comma can follow the last.
 def expr_list
-	[expression expr_tail]
+	[expr `, expr_list]
+|	[expr]
 |	[]
 
-def _construct
-	[attribute* id]
-|	[attribute* id `: expression]
+def field_init
+	[outer_attr* id `: expr]
+|	[outer_attr* number `: expr]
+|	[outer_attr* id]
 
-def cons_plus
-	[cons_plus `, _construct]
-|	[_construct]
-
-def cons_list
-	[cons_plus `,`?]
+def field_init_list
+	[field_init `, field_init_list]
+|	[field_init]
+|	[dotdot expr]
+|	[dotdot]
 |	[]
 
+def struct_open
+	[`{]
+	{
+		if mode() == ModeHead
+			reject
+		Modes->push( ModePlain )
+	}
 
-#
-# Expression
-#
+def struct_expr
+	[expr_path struct_open field_init_list brace_close]
 
-def path_ident_segment
-	[id]
-|	[`self]
-|	[`crate]
-|	[`super]
+# `(a)` groups, `(a,)` is a tuple.
+def paren_expr
+	[paren_open paren_close]
+|	[paren_open expr paren_close]
+|	[paren_open expr `, expr_list paren_close]
 
-def path_expr_segment
-	[path_ident_segment]
-|	[path_ident_segment `:: generic_args]
+def array_expr
+	[bracket_open expr_list bracket_close]
+|	[bracket_open expr `; expr bracket_close]
 
-def generic_args
-	[`< `>]
-|	[`< generic_args_lifetimes `,`? `>]
-|	[`< generic_args_types `,`? `>]
-|	[`< generic_args_bindings `,`? `>]
-|	[`< generic_args_types `, generic_args_bindings `,`? `>]
-|	[`< generic_args_lifetimes `, generic_args_types `,`? `>]
-|	[`< generic_args_lifetimes `, generic_args_bindings `,`? `>]
-|	[`< generic_args_lifetimes `, generic_args_types `, generic_args_bindings `,`? `>]
+def call_args
+	[paren_open expr_list paren_close]
 
-def generic_args_lifetimes
-	[lifetime_list]
+def turbofish
+	[`:: generic_args]
 
-def generic_args_types
-	[type_list]
+# The `_` is for the left side of an assignment, as in `(a, _) = b`.
+def primary
+	[literal_value]
+|	[`_]
+|	[expr_path]
+|	[struct_expr]
+|	[paren_expr]
+|	[array_expr]
+|	[macro_call]
+|	[block_expr]
 
-def generic_args_binding
-	[id `= type]
-
-def generic_args_bindings
-	[generic_args_bindings `, generic_args_binding]
-|	[generic_args_binding]
-
-def pie_tail
-	[pie_tail `:: path_expr_segment]
-|	[]
-
-def opt_path_sep
-	[`::]
-|	[]
-
-def path_in_expression
-	[opt_path_sep path_expr_segment pie_tail]
-
-def qualified_path_in_expression
-	[qualified_path_type type_path_tail]
-
-def path_expression
-	[path_in_expression]
-|	[qualified_path_in_expression]
-
-def tuple_expression
-	[`( expression `, `)]
-|	[`( expression `, expr_list `,`? `)]
-
-def array_expression
-	[`[ expr_list `,`? `]]
-|	[`[ expression `; expression `]]
-
-def closure_parameters
-	[closure_parameters `, closure_param]
-|	[closure_param]
-
-def closure_param
-	[pattern]
-|	[pattern `: type]
-
-def closure_expression_param_forms
-	[`| closure_parameters `,`? `|]
-|	[`||]
-
-def closure_expression
-	[`move ? closure_expression_param_forms expression]
-|	[`move ? closure_expression_param_forms `-> type_no_bounds block_expression]
-
-def paths
-	[path_expression]
-|	[char]
-|	[string]
-|	[raw_string]
-|	[number]
-|	[float]
-|	[path_in_expression `{ cons_list `}]
-|	[path_in_expression `{ `.. expression `}]
-|	[path_in_expression `{ cons_list `, `.. expression `}]
-|	[`( `)]
-|	[`true]
-|	[`false]
-|	[`( expression `)]
-|	[tuple_expression]
-|	[array_expression]
-|	[macro_invocation]
-|	[closure_expression]
-|	[block_expression]
-|	[match_expression]
-|	[if_expression]
-|	[if_let_expression]
-
-
-def func_index
-	[func_index `. path_expr_segment]
-|	[func_index `. number]
-|	[func_index `( expr_list `,`? `)]
-|	[func_index `[ expr_list `,`? `]]
-|	[func_index `?]
-|	[paths]
-
-def question
-	[func_index]
+def postfix
+	[postfix call_args]
+|	[postfix bracket_open expr bracket_close]
+|	[postfix `. id turbofish? call_args]
+|	[postfix `. id]
+|	[postfix `. `await]
+|	[postfix `. tuple_index]
+|	[postfix `?]
+|	[primary]
 
 def unary
-	[question]
-|	[`- unary]
+	[`- unary]
 |	[`* unary]
 |	[`! unary]
-|	[`& unary]
-|	[`& `mut unary]
-|	[`mut unary]
+|	[amp unary]
+|	[amp `mut unary]
+|	[amp raw_word `const unary]
+|	[amp raw_word `mut unary]
+|	[postfix]
 
-def as
-	[as `as type_no_bounds]
+# `let` as a condition. The tree for `let` statements has its own def.
+def cond_let
+	[`let] { if mode() == ModePlain { reject } }
+
+def op_expr
+	[op_expr `* op_expr]
+|	[op_expr `/ op_expr]
+|	[op_expr `% op_expr]
+|	[op_expr `+ op_expr]
+|	[op_expr `- op_expr]
+|	[op_expr `<< op_expr]
+|	[op_expr `>> op_expr]
+|	[op_expr `& op_expr]
+|	[op_expr `^ op_expr]
+|	[op_expr `| op_expr]
+|	[op_expr `== op_expr]
+|	[op_expr `!= op_expr]
+|	[op_expr `< op_expr]
+|	[op_expr `> op_expr]
+|	[op_expr `<= op_expr]
+|	[op_expr `>= op_expr]
+|	[op_expr `&& op_expr]
+|	[op_expr `&& open_expr]
+|	[op_expr `|| op_expr]
+|	[op_expr `|| open_expr]
+|	[op_expr dotdot op_expr]
+|	[op_expr `..= op_expr]
+|	[op_expr dotdot]
+|	[op_expr dotdot_end]
+|	[dotdot op_expr]
+|	[`..= op_expr]
+|	[dotdot]
+|	[dotdot_end]
+|	[op_expr `as type]
+|	[cond_let pattern `= op_expr]
 |	[unary]
 
-def mult
-	[mult `* as]
-|	[mult `/ as]
-|	[mult `% as]
-|	[as]
+def closure_param
+	[outer_attr* simple_pattern `: type]
+|	[outer_attr* simple_pattern]
 
-def add_sub
-	[add_sub `- mult]
-|	[add_sub `+ mult]
-|	[mult]
+def closure_param_list
+	[closure_param `, closure_param_list]
+|	[closure_param]
+|	[]
 
-def shift
-	[shift `> `> add_sub]
-|	[shift `<< add_sub]
-|	[add_sub]
+def closure_head
+	[`async`? `move`? `| closure_param_list `|]
+|	[`async`? `move`? `||]
 
-def bitwise_and
-	[bitwise_and `& shift]
-|	[shift]
+def closure
+	[closure_head expr]
+|	[closure_head return_type block]
 
-def bitwise_xor
-	[bitwise_xor `^ bitwise_and]
-|	[bitwise_and]
+# These have an expression on the right that takes in all it can.
+def open_expr
+	[closure]
+|	[`return expr]
+|	[`return]
+|	[`break lifetime expr]
+|	[`break lifetime]
+|	[`break expr]
+|	[`break]
+|	[`continue lifetime]
+|	[`continue]
+|	[amp open_expr]
+|	[amp `mut open_expr]
 
-def bitwise_or
-	[bitwise_or `| bitwise_xor]
-|	[bitwise_xor]
+def assign_op
+	[`=] | [`+=] | [`-=] | [`*=] | [`/=] | [`%=]
+|	[`^=] | [`&=] | [`|=] | [`<<=] | [`>>=]
 
-def comp_op
-	[`==] |	[`!=]
-|	[`>]  |	[`<]
-|	[`>=] |	[`<=]
+def expr
+	[op_expr assign_op expr]
+|	[op_expr]
+|	[open_expr]
+|	[outer_attr expr]
 
-def comparison
-	[comparison comp_op bitwise_or]
-|	[bitwise_or]
+#
+# Blocks, and the expressions that end in one
+#
 
-def lazy_conjunction
-	[lazy_conjunction `&& comparison]
-|	[comparison]
+def head_begin
+	[] { Modes->push( ModeHead ) }
 
-def lazy_disjunction
-	[lazy_disjunction `|| lazy_conjunction]
-|	[lazy_conjunction]
+def head
+	[head_begin expr] { Modes->pop() }
 
-def range_expression
-	[range_expression `..  lazy_disjunction]
-|	[lazy_disjunction `..]
-|	[`.. lazy_disjunction]
-|	[`..]
-|	[range_expression `..= lazy_disjunction]
-|	[`..= lazy_disjunction]
-|	[lazy_disjunction]
+def label
+	[lifetime `:]
 
-# Evaluates right to left.
-def assignment_expression
-	[range_expression `= expression]
-|	[range_expression]
+def block
+	[brace_open inner_attr<* statement<* tail_expr? brace_close]
 
-def compound_op
-	[`+=] | [`-=] | [`*=] | [`/=] | [`%=]
-|	[`&=] | [`|=] | [`^=] | [`<<=] | [`>>=]
+# The value of a block. An expression that ends in a block, such as an `if`, is
+# always a statement, even when it is last.
+def tail_expr
+	[outer_attr* expr]
 
-# Evaluates right to left. 
-def compound_expression
-	[assignment_expression compound_op compound_expression]
-|	[assignment_expression]
+def else_part
+	[`else if_expr]
+|	[`else block]
 
-def expression
-	[expression_without_block]
-|	[expression_with_block]
+def if_expr
+	[`if head block else_part?]
+
+def guard_begin
+	[] { Modes->push( ModeGuard ) }
+
+def guard
+	[`if guard_begin expr] { Modes->pop() }
+
+def match_arm
+	[outer_attr* pattern guard? `=> block_expr `,`?]
+|	[outer_attr* pattern guard? `=> expr `,]
+
+def last_arm
+	[outer_attr* pattern guard? `=> expr]
+
+def match_expr
+	[`match head brace_open inner_attr<* match_arm<* last_arm? brace_close]
+
+def loop_expr
+	[label? `loop block]
+|	[label? `while head block]
+|	[label? `for pattern `in head block]
+
+def block_expr
+	[label? block]
+|	[`unsafe block]
+|	[`const block]
+|	[`async `move`? block]
+|	[if_expr]
+|	[match_expr]
+|	[loop_expr]
+|	[macro_block]
 
 #
 # Statements
 #
 
-def block_expression
-	[`unsafe ? `{ statements? `}]
+def let_type
+	[`: type]
+
+def let_init
+	[`= expr]
+
+def let_else
+	[`else block]
 
 def let_statement
-	[`let pattern opt_type `= let_rvalue `;]
-|	[`let pattern opt_type `;]
+	[`let pattern let_type? let_init? let_else? `;]
 
-def expression_without_block
-	[compound_expression `? ?]
-|	[return_expression]
-|	[break_expression]
-|	[continue_expression]
-
-def expression_with_block
-	[block_expression]
-|	[loop_expression]
-|	[if_expression]
-|	[if_let_expression]
-|	[match_expression]
-
-def expression_statement
-	[expression_without_block `;]
-|	[expression_with_block]
+# An expression that ends in a block is a statement without a semicolon. That
+# comes before an expression that goes on after the block, as Rust has it: the
+# second line of
+#
+#     if a { b(); }
+#     *c = d;
+#
+# is not a multiplication.
+def statement_body
+	[`;]
+|	[let_statement]
+|	[visibility? declaration]
+|	[block_expr]
+|	[expr `;]
 
 def statement
-	[`;]
-|	[item]
-|	[let_statement]
-|	[expression_statement]
-|	[use_declaration]
-|	[macro_invocation_semi]
+	[outer_attr* statement_body] commit
 
-def statement_list
-	[statement_list statement]
-|	[statement]
-
-def statements
-	[statement_list]
-|	[statement_list expression_without_block]
-|	[expression_without_block]
-
-def loop_label
-	[lifetime `:]
-
-def loop_expression
-	[loop_label? `loop block_expression]
-|	[loop_label? `while expression block_expression]
-|	[loop_label? `while `let match_arm_patterns `= expression block_expression]
-|	[loop_label? `for pattern `in expression block_expression]
-
-def if_expression
-	[`if expression block_expression opt_else_expression]
-
-def opt_else_expression
-	[`else block_expression]
-|	[`else if_expression]
-|	[`else if_let_expression]
-|	[]
-
-def if_let_expression
-	[
-		`if `let match_arm_patterns `= expression block_expression
-		opt_else_expression
-	]
+#
+# Items
+#
 
 def visibility
-	[`pub]
-|	[`pub `( `crate `)]
+	[`pub `( `crate `)]
 |	[`pub `( `self `)]
 |	[`pub `( `super `)]
 |	[`pub `( `in simple_path `)]
-
-def field
-	[attribute* visibility? id `: type]
-
-def field_plus
-	[field_plus `, field]
-|	[field]
-
-def field_list
-	[field_plus]
-|	[]
-
-#
-# Lifetime Params
-#
-
-def colon_lifetime_bounds
-	[`: lifetime_bounds]
-
-def lifetime_param
-	[lifetime colon_lifetime_bounds?]
-
-def lifetime_param_list
-	[lifetime_param_list `, lifetime_param ]
-|	[lifetime_param]
-
-#
-# Type param bounds
-#
-
-def trait_bound
-	[`? ? for_lifetimes? type_path]
-|	[`( `? ? for_lifetimes? type_path `)]
-
-def type_param_bound
-	[lifetime]
-|	[trait_bound]
-
-def tpb_tail
-	[`+ type_param_bound]
-
-def type_param_bounds
-	[type_param_bound tpb_tail* `+`?]
-
-#
-# Type Params
-#
-
-def opt_eq_type
-	[`= type]
-|	[]
-
-def opt_type_param_bounds
-	[`: type_param_bounds]
-|	[]
-
-def type_param
-	[id opt_type_param_bounds opt_eq_type]
-
-def type_param_tail
-	[type_param_tail `, type_param]
-|	[]
-
-def type_param_list
-	[type_param type_param_tail]
-
-#
-# Generics
-#
-
-def generic_params
-	[lifetime_param_list `, type_param_list]
-|	[lifetime_param_list]
-|	[type_param_list]
-|	[]
-
-def opt_generics
-	[`< generic_params `>]
-|	[]
-
-#
-# Where clause
-#
-
-def lifetime_params
-	[lifetime_param_list? `,`?]
-
-def for_lifetimes
-	[`for `< lifetime_params `>]
-
-def lifetime_bounds_list
-	[lifetime_bounds_list `+ lifetime]
-|	[lifetime]
-
-def lifetime_bounds
-	[lifetime_bounds_list? `+`?]
-
-def lifetime_where_clause_item
-	[lifetime `: lifetime_bounds]
-
-def type_bound_where_clause_item
-	[for_lifetimes? type `: type_param_bounds?]
-
-def where_clause_item
-	[lifetime_where_clause_item]
-|	[type_bound_where_clause_item]
-
-def where_clause_item_list
-	[where_clause_item_list `, where_clause_item]
-|	[where_clause_item]
-
-def opt_where_clause
-	[`where where_clause_item_list `,`? ]
-|	[]
-
-
-#
-# Tuple List
-#
-
-def tuple_field
-	[attribute* visibility? type]
-
-def tuple_field_list
-	[tuple_field_list `, tuple_field]
-|	[tuple_field]
-
-def tuple_fields
-	[tuple_field_list `,`?]
-
-#
-# Structure
-#
-
-def struct_field
-	[attribute* visibility? id `: type]
-
-def struct_field_list
-	[struct_field_list `, struct_field]
-|	[struct_field]
-
-def struct_fields
-	[struct_field_list `,`?]
-
-def struct_struct
-	[`struct id opt_generics opt_where_clause `{ struct_fields? `}]
-|	[`struct id opt_generics opt_where_clause `;]
-
-def tuple_struct
-	[`struct id opt_generics `( tuple_fields? `) opt_where_clause `; ]
-
-def structure
-	[struct_struct]
-|	[tuple_struct]
-
-#
-# Union
-#
-def union
-	[Union: id id opt_generics opt_where_clause `{ struct_fields? `}]
-	{
-		if $lhs.Union != "union"
-			reject
-	}
-
-#
-# Trait
-#
-
-def opt_type_param_bounds_opt
-	[`: type_param_bounds?]
-|	[]
-
-def trait
-	[
-		`trait id opt_generics opt_type_param_bounds_opt opt_where_clause
-		`{
-			trait_item*
-		`}
-	]
-
-def trait_item
-	[attribute* trait_func]
-|	[attribute* trait_method]
-|	[attribute* trait_const]
-|	[attribute* trait_type]
-|	[attribute* macro_invocation_semi]
-
-def trait_func
-	[trait_func_decl `;]
-|	[trait_func_decl block_expression]
-
-def trait_method
-	[trait_method_decl `;]
-|	[trait_method_decl block_expression]
-
-def trait_func_decl
-	[function_qualifiers `fn id opt_generics
-	`( trait_function_parameters `) opt_return opt_where_clause]
-
-def trait_method_decl
-	[function_qualifiers `fn id opt_generics
-	`( self_param trait_method_parameters `) opt_return opt_where_clause]
-
-def trait_function_parameters
-	[trait_param_list `,]
-|	[trait_param_list ]
-|	[] 
-
-def trait_method_parameters
-	[`, trait_param_list `,]
-|	[`, trait_param_list ]
-|	[`,] 
-|	[] 
-
-def trait_param_list
-	[trait_param_list `, trait_function_param]
-|	[trait_function_param]
-
-def trait_function_param
-	[pattern `: type]
-|	[type]
-
-def trait_const
-	[`const id `: type `;]
-|	[`const id `: type `= expression `;]
-
-def trait_type
-	[`type id opt_type_param_bounds_opt `;]
-
-#
-# Implementation
-#
-
-def inherent_impl_item
-	[attribute* visibility? function] commit
-|	[attribute* visibility? method] commit
-
-def inherent_impl
-	[`impl opt_generics type opt_where_clause `{ inherent_impl_item* `}]
-
-def trait_impl_item
-	[attribute* visibility? type_alias]
-|	[attribute* visibility? constant_item]
-|	[attribute* visibility? function]
-|	[attribute* visibility? method]
-
-def constant_item
-	[`const id `: type `= expression `;]
-|	[`const `_ `: type `= expression `;]
-
-def trait_impl
-	[`unsafe ? `impl opt_generics `! ? type_path `for type opt_where_clause `{ trait_impl_item* `}]
-
-def implementation
-	[inherent_impl]
-|	[trait_impl]
-
-def type_alias
-	[`type id opt_generics opt_where_clause `= type `;]
-
-def const_item
-	[`const id `: type `= expression `;]
-|	[`const `_ `: type `= expression `;]
-
-def module
-	[`mod id `;]
-|	[`mod id `{ item* `}]
-
-def crate_ref
-	[id] | [`self]
-
-def as_clause
-	[`as id]
-|	[`as `_]
-
-def extern_crate
-	[`extern `crate crate_ref as_clause? `;]
-
-def enum
-	[`enum id opt_generics opt_where_clause `{ enum_items? `,`? `}]
-
-def enum_items
-	[enum_items `, enum_item]
-|	[enum_item]
-
-def enum_item
-	[attribute* id enum_item_tuple]
-|	[attribute* id enum_item_struct]
-|	[attribute* id enum_item_discriminant]
-|	[attribute* id]
-
-def enum_item_tuple
-	[`( tuple_fields? `)]
-
-def enum_item_struct
-	[`{ field_list `,`? `}]
-
-def enum_item_discriminant
-	[`= expression]
-
-def static_item
-	[`static `mut`? id `: type `= expression `;]
+|	[`pub]
 
 def abi
 	[string]
 |	[raw_string]
 
-def external_static_item
-	[`static `mut`? id `: type `;]
+def fn_qualifier
+	[`const]
+|	[`async]
+|	[`unsafe]
+|	[`extern abi?]
 
-def function_return_type
-	[`-> type]
+def self_param
+	[`mut`? `self]
+|	[`mut`? `self `: type]
+|	[amp lifetime? `mut`? `self]
 
-def external_function_item
-	[`fn id opt_generics `( named_function_parameters? `) function_return_type? opt_where_clause `;]
+def param
+	[outer_attr* self_param]
+|	[outer_attr* simple_pattern `: type]
+|	[outer_attr* simple_pattern `: `...]
+|	[outer_attr* `...]
 
-def named_function_param
-	[id `: type]
-|	[`_ `: type]
+def param_list
+	[param `, param_list]
+|	[param]
+|	[]
 
-def named_function_parameters
-	[named_function_parameter_list `, `...]
-|	[named_function_parameter_list `,]
-|	[named_function_parameter_list ]
+def fn_body
+	[block]
+|	[`;]
 
-def named_function_parameter_list
-	[named_function_parameter_list `, named_function_param]
-|	[named_function_param]
+# A free function, a method, or a declaration in a trait or an extern block.
+def function
+	[
+		fn_qualifier* `fn id generics? `( param_list `) return_type?
+		where_clause? fn_body
+	]
 
-def external_item
-	[attribute* visibility? external_static_item]
-|	[attribute* visibility? external_function_item]
+def struct_field
+	[outer_attr* visibility? id `: type]
+
+def struct_field_list
+	[struct_field `, struct_field_list]
+|	[struct_field]
+|	[]
+
+def tuple_field
+	[outer_attr* visibility? type]
+
+def tuple_field_list
+	[tuple_field `, tuple_field_list]
+|	[tuple_field]
+|	[]
+
+def struct_item
+	[`struct id generics? where_clause? `{ struct_field_list `}]
+|	[`struct id generics? `( tuple_field_list `) where_clause? `;]
+|	[`struct id generics? where_clause? `;]
+
+def union_item
+	[union_word id generics? where_clause? `{ struct_field_list `}]
+
+def variant_body
+	[`{ struct_field_list `}]
+|	[`( tuple_field_list `)]
+
+def discriminant
+	[`= expr]
+
+def variant
+	[outer_attr* visibility? id variant_body? discriminant?]
+
+def variant_list
+	[variant `, variant_list]
+|	[variant]
+|	[]
+
+def enum_item
+	[`enum id generics? where_clause? `{ variant_list `}]
+
+def assoc_item_body
+	[visibility? function]
+|	[visibility? const_item]
+|	[visibility? type_alias]
+|	[macro_call `;]
+|	[macro_block]
+
+# What a trait or an impl holds.
+def assoc_item
+	[outer_attr* assoc_item_body] commit
+
+def trait_item
+	[
+		`unsafe`? `trait id generics? colon_bounds? where_clause?
+		`{ inner_attr<* assoc_item<* `}
+	]
+
+def impl_item
+	[
+		`unsafe`? `impl generics? `!`? Trait: type_path `for Type: type
+		where_clause? `{ inner_attr<* assoc_item<* `}
+	]
+|	[
+		`impl generics? Type: type where_clause?
+		`{ inner_attr<* assoc_item<* `}
+	]
+
+def type_value
+	[`= type]
+
+def type_alias
+	[`type id generics? colon_bounds? where_clause? type_value? where_clause? `;]
+
+def const_name
+	[id]
+|	[`_]
+
+def const_item
+	[`const const_name `: type let_init? `;]
+
+def static_item
+	[`static `mut`? id `: type let_init? `;]
+
+def rename
+	[`as id]
+|	[`as `_]
+
+def use_tree_list
+	[use_tree `, use_tree_list]
+|	[use_tree]
+|	[]
+
+def use_tree
+	[`:: use_tree]
+|	[path_ident `:: use_tree]
+|	[path_ident rename?]
+|	[`{ use_tree_list `}]
+|	[`*]
+
+def use_item
+	[`use use_tree `;]
+
+def module
+	[`unsafe`? `mod id `;]
+|	[`unsafe`? `mod id `{ inner_attr<* item<* `}]
+
+def extern_crate
+	[`extern `crate path_ident rename? `;]
+
+def extern_item_body
+	[visibility? safe_word? function]
+|	[visibility? safe_word? static_item]
+|	[visibility? type_alias]
+|	[macro_call `;]
+|	[macro_block]
+
+def extern_item
+	[outer_attr* extern_item_body]
 
 def extern_block
-	[`extern abi? `{ external_item* `}]
+	[`unsafe`? `extern abi? `{ inner_attr<* extern_item<* `}]
 
+# The items that can also be statements. A macro there is an expression.
+def declaration
+	[function]
+|	[struct_item]
+|	[enum_item]
+|	[union_item]
+|	[trait_item]
+|	[impl_item]
+|	[type_alias]
+|	[const_item]
+|	[static_item]
+|	[use_item]
+|	[module]
+|	[extern_crate]
+|	[extern_block]
+|	[macro_definition]
 
-#
-# All Items.
-#
+def item_body
+	[visibility? declaration]
+|	[macro_call `;]
+|	[macro_block]
+|	[`;]
 
 def item
-	[visibility? vis_item] commit
-|	[macro_invocation_semi] commit
-|	[macro_rules_definition] commit
-
-def vis_item
-	[attribute] commit
-|	[function] commit
-|	[structure] commit
-|	[union] commit
-|	[trait] commit
-|	[implementation] commit
-|	[use_declaration] commit
-|	[type_alias] commit
-|	[const_item] commit
-|	[static_item] commit
-|	[module] commit
-|	[extern_crate] commit
-|	[extern_block] commit
-|	[enum] commit
+	[outer_attr* item_body] commit
 
 def program
-	[item*]
-
+	[inner_attr<* item<*]

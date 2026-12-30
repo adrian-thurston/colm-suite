@@ -1,0 +1,52 @@
+#
+# Put parentheses around every operator, assignment and closure, to show how
+# the grammar groups them.
+#
+
+include 'rust.lm'
+
+iter bottom_up( T: ref<any> )
+{
+	for C: any in child( T ) {
+		for D: any in bottom_up( C )
+			yield D
+	}
+	yield T
+}
+
+parse P: program[ stdin ]
+if !P {
+	print( error, '\n' )
+	exit( 1 )
+}
+
+# Rust has no parentheses around a `let` that is a condition.
+bool has_let( E: op_expr )
+{
+	if match E [cond_let pattern "=" op_expr]
+		return true
+	if match E [L: op_expr "&&" R: op_expr]
+	{
+		if has_let( L ) || has_let( R )
+			return true
+	}
+	return false
+}
+
+for E: op_expr in bottom_up( P ) {
+	# On its own, `..` can be a pattern on the left of an assignment.
+	if !match E [unary] && !match E [dotdot] && !has_let( E )
+		E = cons op_expr "([E])"
+}
+
+for U: unary in bottom_up( P ) {
+	if !match U [postfix]
+		U = cons unary "([U])"
+}
+
+for X: expr in bottom_up( P ) {
+	if match X [op_expr assign_op expr] || match X [closure]
+		X = cons expr "([X])"
+}
+
+print( P )

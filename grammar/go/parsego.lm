@@ -1,21 +1,296 @@
+#
+# Parses a Go file from stdin, and prints what the parser made of it, one
+# declaration at a time. With -p, prints the tree instead, which gives the file
+# back.
+#
 include 'go.lm'
 
-parse P: program [stdin]
+parse P: program[ stdin ]
 
-if !P {
-	send stderr "parse error: [error]
-	exit(1)
+if ( ! P ) {
+	send stderr [error "\n"]
+	exit( 1 )
 }
-else {
-	print [P]
 
-	for IL: int_lit in P {
-		print "int_lit: [^IL]-
+if ( argv->length > 0 && argv->head == "-p" ) {
+	print( P )
+	exit( 0 )
+}
+
+# The first line of T, with ... if there is more.
+str first_line( T: str )
+{
+	N: int = 0
+	Rest: str = T
+	while ( Rest.length > 0 ) {
+		if ( Rest.prefix( 1 ) == "\n" )
+			return T.prefix( N ) + "..."
+		Rest = Rest.suffix( 1 )
+		N = N + 1
 	}
-	for RL: rune_lit in P {
-		print "rune_lit: [^RL]-
+	return T
+}
+
+void show( Kind: str, Text: str )
+{
+	print( "  ", Kind, ": ", first_line( Text ), "\n" )
+}
+
+# The parts of a tree, with bars between them, to show where it is split.
+void show2( Kind: str, A: str, B: str )
+{
+	print( "  ", Kind, ": ", first_line( A ), " | ", first_line( B ), "\n" )
+}
+
+void show3( Kind: str, A: str, B: str, C: str )
+{
+	print( "  ", Kind, ": ", first_line( A ), " | ", first_line( B ), " | ",
+			first_line( C ), "\n" )
+}
+
+void show_types( D: any )
+{
+	for S: type_spec in D {
+		switch S
+		case Def
+			show2( "type", $S.id, $S.type )
+		case GenericDef
+			show3( "generic type", $S.id, $S.type_parameters, $S.type )
+		case Alias
+			show2( "alias", $S.id, $S.type )
+		case GenericAlias
+			show3( "generic alias", $S.id, $S.type_parameters, $S.type )
 	}
-	for SL: string_lit in P {
-		print "string_lit: [^SL]-
+
+	for T: type_parameter_decl in D
+		show2( "type parameter", $T.identifier_list, $T.type_constraint )
+
+	for T: type_term in D {
+		if match T [`~ type]
+			show( "underlying type", $T.type )
+	}
+
+	for T: named_type in D {
+		if ( T.type_args )
+			show2( "instance", $T.type_name, $T.type_args )
+	}
+
+	for T: array_type in D
+		show2( "array", $T.expression, $T.type )
+	for T: slice_type in D
+		show( "slice", $T.type )
+	for T: map_type in D
+		show2( "map", $T.Key, $T.Value )
+	for T: pointer_type in D
+		show( "pointer", $T.type )
+
+	for T: chan_type in D {
+		switch T
+		case Send
+			show( "send channel", $T.type )
+		case Both
+			show( "channel", $T.type )
+	}
+
+	for T: receive_chan_type in D
+		show( "receive channel", $T.type )
+
+	for F: field_decl in D {
+		if ( F.identifier_list )
+			show2( "field", $F.identifier_list, $F.type )
+		else
+			show( "embedded field", $F.embedded_field )
+		if ( F.tag )
+			show( "tag", $F.tag )
+	}
+
+	for M: method_elem in D
+		show2( "interface method", $M.id, $M.signature )
+}
+
+void show_functions( D: any )
+{
+	for S: parameter_decl in D {
+		if match S [identifier_list `... type]
+			show2( "variadic parameter", $S.identifier_list, $S.type )
+		else
+			show2( "parameter", $S.identifier_list, $S.type )
+	}
+	for S: parameter_type in D
+		show( "unnamed parameter", $S )
+	for S: result in D
+		show( "result", $S )
+	for F: function_lit in D
+		show( "function literal", $F.function_type )
+}
+
+void show_statements( D: any )
+{
+	for S: short_var_decl in D
+		show2( "define", $S.identifier_list, $S.expression_list )
+
+	for S: assignment in D {
+		if ( S.assign_op )
+			show3( "assign", $S.Left, $S.assign_op, $S.Right )
+		else
+			show2( "assign", $S.Left, $S.Right )
+	}
+
+	for S: inc_dec_stmt in D
+		show( "step", $S )
+	for S: send_stmt in D
+		show2( "send", $S.Channel, $S.Value )
+	for S: expression_stmt in D
+		show( "expression", $S )
+	for S: labeled_stmt in D
+		show( "label", $S.id )
+	for S: go_stmt in D
+		show( "go", $S.call_expr )
+	for S: defer_stmt in D
+		show( "defer", $S.call_expr )
+	for S: return_stmt in D
+		show( "return", $S )
+	for S: goto_stmt in D
+		show( "goto", $S.id )
+	for S: break_stmt in D
+		show( "break", $S )
+	for S: continue_stmt in D
+		show( "continue", $S )
+
+	for S: if_stmt in D {
+		if ( S.init_stmt )
+			show( "if init", $S.init_stmt )
+		show2( "if", $S.condition, $S.block )
+		if ( S.else_clause )
+			show( "else", $S.else_clause )
+	}
+
+	for S: switch_stmt in D {
+		if ( S.init_stmt )
+			show( "switch init", $S.init_stmt )
+		if ( S.switch_tag )
+			show( "switch", $S.switch_tag )
+		else
+			print( "  switch\n" )
+	}
+
+	for C: expr_case_clause in D {
+		if ( C.expression_list )
+			show2( "case", $C.expression_list, $C.statement_list )
+		else
+			show( "default", $C.statement_list )
+	}
+
+	for S: type_switch_stmt in D {
+		if ( S.init_stmt )
+			show( "type switch init", $S.init_stmt )
+		show( "type switch", $S.type_switch_guard )
+	}
+
+	for C: type_case_clause in D {
+		if ( C.type_list )
+			show2( "type case", $C.type_list, $C.statement_list )
+		else
+			show( "type default", $C.statement_list )
+	}
+
+	for C: comm_clause in D {
+		if ( C.comm_stmt )
+			show2( "select case", $C.comm_stmt, $C.statement_list )
+		else
+			show( "select default", $C.statement_list )
+	}
+
+	for S: for_stmt in D {
+		if ( S.for_clause )
+			show3( "for", $S.for_clause.Init, $S.for_clause.Condition, $S.for_clause.Post )
+		elsif ( S.range_clause )
+			show2( "for range", $S.range_clause, $S.block )
+		elsif ( S.condition )
+			show2( "for", $S.condition, $S.block )
+		else
+			show( "for", $S.block )
+	}
+}
+
+void show_expressions( D: any )
+{
+	for E: expression in D {
+		if ( E.Left )
+			show2( "binary", $E.Left, $E.Right )
+	}
+
+	for E: unary_expr in D {
+		if ( E.Operand )
+			show2( "unary", $E, $E.Operand )
+	}
+
+	for E: call_expr in D
+		show2( "call", $E.primary_expr, $E.arguments )
+
+	for E: primary_expr in D {
+		if match E [Of: primary_expr S: selector]
+			show2( "selector", $Of, $S )
+		elsif match E [Of: primary_expr I: index]
+			show2( "index", $Of, $I )
+		elsif match E [Of: primary_expr S: slice]
+			show2( "slice of", $Of, $S )
+		elsif match E [Of: primary_expr A: type_assertion]
+			show2( "assertion", $Of, $A )
+	}
+
+	for E: composite_lit in D
+		show2( "literal", $E.literal_type, $E.literal_value )
+
+	for E: keyed_element in D {
+		if ( E.Key )
+			show2( "element", $E.Key, $E.Value )
+		else
+			show( "element", $E )
+	}
+}
+
+print( "package ", $P.source_file.package_clause.id, "\n" )
+
+for I: import_spec in P {
+	if ( I.import_name )
+		print( "import ", $I.string_lit, " as ", $I.import_name, "\n" )
+	else
+		print( "import ", $I.string_lit, "\n" )
+}
+
+for D: top_level_decl in P {
+	if ( D.function_decl ) {
+		F: function_decl = D.function_decl
+		print( "function ", $F.id, "\n" )
+	}
+	elsif ( D.method_decl ) {
+		M: method_decl = D.method_decl
+		print( "method ", $M.id, " on ", $M.receiver, "\n" )
+	}
+	else
+		print( "declaration\n" )
+
+	for S: const_spec in D
+		show2( "const", $S.identifier_list, $S )
+	for S: var_spec in D
+		show2( "var", $S.identifier_list, $S )
+
+	show_types( D )
+	show_functions( D )
+	show_statements( D )
+	show_expressions( D )
+
+	for L: basic_lit in D {
+		if ( L.int_lit )
+			show( "int", $L )
+		elsif ( L.float_lit )
+			show( "float", $L )
+		elsif ( L.imaginary_lit )
+			show( "imaginary", $L )
+		elsif ( L.rune_lit )
+			show( "rune", $L )
+		else
+			show( "string", $L )
 	}
 }

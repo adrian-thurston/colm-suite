@@ -1,0 +1,66 @@
++STR
++DOC
++MAP
+=VAL :plain key
+=VAL :1
+=VAL "double: key"
+=VAL :2
+=VAL 'single: key'
+=VAL :3
++MAP
+=VAL :
+=VAL :4
+-MAP
+=VAL :
++SEQ []
+=VAL :a
+=VAL "b]"
++MAP {}
+=VAL :c
+=VAL :d
+-MAP
+-SEQ
+=VAL :5
++MAP {}
+=VAL :a
++SEQ []
+=VAL :b
+-SEQ
+=VAL 'c}'
+=VAL :d
+-MAP
+=VAL :6
++SEQ []
+=VAL :it's
+=VAL :ok
+-SEQ
+=VAL :7
+=VAL &anchor :key
+=VAL :8
+=VAL &both <!tag> :key
+=VAL :9
+=VAL <!tag> :
+=VAL :10
+=VAL &a :
+=VAL :11
+=ALI *both
+=VAL :12
+=VAL :a#b
+=VAL :13
+=VAL :a:b
+=VAL :14
+=VAL :http://example.com/:80
+=VAL :15
+=VAL :-1
+=VAL :16
+=VAL :?x
+=VAL :17
+=VAL ::y
+=VAL :18
+=VAL :a::
+=VAL :19
+=VAL :a :
+=VAL :20
+-MAP
+-DOC
+-STR

@@ -1,0 +1,134 @@
+package types
+declaration
+  type: Array1 | [32]byte
+  type: Array2 | [2 * N]struct{ x, y int32 }
+  type: Array3 | [2][2][2]float64
+  type: Array4 | [len([...]int{1, 2})]*pkg.T
+  type: Slice | []pkg.T
+  type: Paren | (((*(T))))
+  type: Map | map[string]map[pkg.K][]interface{}
+  array: 32 | byte
+  array: 2 * N | struct{ x, y int32 }
+  array: 2 | [2][2]float64
+  array: 2 | [2]float64
+  array: 2 | float64
+  array: len([...]int{1, 2}) | *pkg.T
+  slice: pkg.T
+  slice: interface{}
+  map: string | map[pkg.K][]interface{}
+  map: pkg.K | []interface{}
+  pointer: pkg.T
+  pointer: (T)
+  field: x, y | int32
+  binary: 2 | N
+  call: len | ([...]int{1, 2})
+  literal: [...]int | {1, 2}
+  element: 1
+  element: 2
+  int: 32
+  int: 2
+  int: 2
+  int: 2
+  int: 2
+  int: 1
+  int: 2
+declaration
+  type: Chan1 | chan T
+  type: Chan2 | chan<- float64
+  type: Chan3 | <-chan int
+  type: Chan4 | chan<- chan int
+  type: Chan5 | chan<- <-chan int
+  type: Chan6 | <-chan <-chan int
+  type: Chan7 | chan (<-chan int)
+  type: Chan8 | chan chan<- int
+  type: Chan9 | chan <-chan int
+  channel: T
+  send channel: float64
+  send channel: chan int
+  channel: int
+  send channel: <-chan int
+  channel: (<-chan int)
+  channel: chan<- int
+  send channel: int
+  send channel: chan int
+  channel: int
+  receive channel: int
+  receive channel: int
+  receive channel: <-chan int
+  receive channel: int
+  receive channel: int
+declaration
+  type: Func1 | func()
+  type: Func2 | func(x int) int
+  type: Func3 | func(a, _ int, z float32) bool
+  type: Func4 | func(prefix string, values ...int)
+  type: Func5 | func(int, int, float64) (float64, *[]int)
+  type: Func6 | func(n int) func(p *T) (func(a, b) c)
+  slice: int
+  pointer: []int
+  pointer: T
+  parameter: x | int
+  parameter: a, _ | int
+  parameter: z | float32
+  parameter: prefix | string
+  variadic parameter: values | int
+  parameter: n | int
+  parameter: p | *T
+  unnamed parameter: int
+  unnamed parameter: int
+  unnamed parameter: float64
+  unnamed parameter: float64
+  unnamed parameter: *[]int
+  unnamed parameter: func(a, b) c
+  unnamed parameter: a
+  unnamed parameter: b
+  result: int
+  result: bool
+  result: (float64, *[]int)
+  result: func(p *T) (func(a, b) c)
+  result: (func(a, b) c)
+  result: c
+declaration
+  type: Struct | struct {...
+  instance: List | [int]
+  instance: P.Map | [string, int]
+  array: N | int
+  slice: int
+  pointer: []int
+  embedded field: T1
+  embedded field: *T2
+  embedded field: P.T3
+  embedded field: *P.T4
+  embedded field: List[int]
+  embedded field: *P.Map[string, int]
+  field: x, y | int
+  field: array | [N]int
+  field: u | float32
+  tag: "a tag"
+  field: _ | float32
+  field: A | *[]int
+  field: F | func()
+  field: microsec | uint64
+  tag: `protobuf:"1"`
+  embedded field: Embedded
+  tag: `json:",inline"`
+  field: nested | struct{ a, b T }
+  field: a, b | T
+  field: last | struct{}
+declaration
+  type: Interface | interface {...
+  underlying type: int
+  underlying type: string
+  instance: List | [int]
+  slice: byte
+  slice: byte
+  pointer: T
+  interface method: Read | ([]byte) (n int, err error)
+  interface method: Close | () error
+  interface method: String | () string
+  parameter: n | int
+  parameter: err | error
+  unnamed parameter: []byte
+  result: (n int, err error)
+  result: error
+  result: string

@@ -1,0 +1,49 @@
++STR
+%TAG !e! tag:example.com,2000:
++DOC ---
++MAP &map
+=VAL :a
+=VAL &one :1
+=VAL :b
+=VAL <!local> :2
+=VAL :c
+=VAL <!!str> :3
+=VAL :d
+=VAL <!<tag:example.com,2000:x>> :4
+=VAL :e
+=VAL &two <!!str> :5
+=VAL :f
+=VAL &three <!!str> :6
+=VAL :g
+=ALI *one
+=VAL :h
++SEQ <!!seq>
+=VAL &four :a
+=VAL <!!null> :
+=VAL &five :
+=ALI *four
+-SEQ
+=VAL :i
++MAP &six
+=VAL :j
+=VAL :k
+-MAP
+=VAL :l
+=VAL &seven |
++text
+=VAL :m
+=VAL &eight <!e!x%21> "n"
+=VAL :n
+=VAL <!> :o
+=VAL :p
++SEQ []
+=VAL &nine :a
+=VAL <!t> :
++MAP {} <!t>
+=VAL &ten :q
+=ALI *nine
+-MAP
+-SEQ
+-MAP
+-DOC
+-STR

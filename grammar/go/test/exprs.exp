@@ -1,0 +1,385 @@
+package exprs
+declaration
+  var: mul | mul    = a + b * c
+  var: add | add    = a * b + c
+  var: left | left   = a - b - c
+  var: left2 | left2  = a / b * c % d
+  var: shifts | shifts = a + b << c & d &^ e >> f
+  var: bits | bits   = a | b ^ c & d
+  var: comp | comp   = a + b == c - d
+  var: comp2 | comp2  = a < b == c >= d
+  var: and | and    = a == b && c != d
+  var: or | or     = a && b || c && d
+  var: or2 | or2    = a || b && c || d
+  var: all | all    = a <= b || c > d && e + f * g < -h
+  var: paren | paren  = (a + b) * c
+  binary: a | b * c
+  binary: b | c
+  binary: a * b | c
+  binary: a | b
+  binary: a - b | c
+  binary: a | b
+  binary: a / b * c | d
+  binary: a / b | c
+  binary: a | b
+  binary: a | b << c & d &^ e >> f
+  binary: b << c & d &^ e | f
+  binary: b << c & d | e
+  binary: b << c | d
+  binary: b | c
+  binary: a | b | c & d
+  binary: a | b
+  binary: c | d
+  binary: a + b | c - d
+  binary: a | b
+  binary: c | d
+  binary: a < b == c | d
+  binary: a < b | c
+  binary: a | b
+  binary: a == b | c != d
+  binary: a | b
+  binary: c | d
+  binary: a && b | c && d
+  binary: a | b
+  binary: c | d
+  binary: a || b && c | d
+  binary: a | b && c
+  binary: b | c
+  binary: a <= b | c > d && e + f * g < -h
+  binary: a | b
+  binary: c > d | e + f * g < -h
+  binary: c | d
+  binary: e + f * g | -h
+  binary: e | f * g
+  binary: f | g
+  binary: (a + b) | c
+  binary: a | b
+  unary: -h | h
+declaration
+  var: neg | neg    = -a * b
+  var: not | not    = !a && b
+  var: double | double = - -a - -b
+  var: comp3 | comp3  = ^a &^ ^b
+  var: deref | deref  = *p * *q
+  var: addr | addr   = &a[1]
+  var: addr2 | addr2  = &T{1}
+  var: field | field  = *p.x
+  var: recv | recv   = <-c + <-d
+  var: recv2 | recv2  = <-<-c
+  var: mixed | mixed  = -*&+x
+  binary: -a | b
+  binary: !a | b
+  binary: - -a | -b
+  binary: ^a | ^b
+  binary: *p | *q
+  binary: <-c | <-d
+  unary: -a | a
+  unary: !a | a
+  unary: - -a | -a
+  unary: -a | a
+  unary: -b | b
+  unary: ^a | a
+  unary: ^b | b
+  unary: *p | p
+  unary: *q | q
+  unary: &a[1] | a[1]
+  unary: &T{1} | T{1}
+  unary: *p.x | p.x
+  unary: <-c | c
+  unary: <-d | d
+  unary: <-<-c | <-c
+  unary: <-c | c
+  unary: -*&+x | *&+x
+  unary: *&+x | &+x
+  unary: &+x | +x
+  unary: +x | x
+  index: a | [1]
+  selector: p | .x
+  literal: T | {1}
+  element: 1
+  int: 1
+  int: 1
+declaration
+  var: selector | selector = a.b.c.d
+  var: index | index    = a[1][b[2]]
+  var: slice1 | slice1   = a[1:2]
+  var: slice2 | slice2   = a[:]
+  var: slice3 | slice3   = a[1:]
+  var: slice4 | slice4   = a[:2]
+  var: slice5 | slice5   = a[1:2:3]
+  var: slice6 | slice6   = a[:2:3]
+  var: slice7 | slice7   = a[f(x) : len(a)-1]
+  var: assert | assert   = a.(int).b.(*pkg.T)
+  var: assert2 | assert2  = a.(interface{ M() }).M()
+  var: call | call     = f(a, b)(c)(d...)
+  var: call2 | call2    = f(...
+  var: mix | mix = a.b[c].(d)(e)[f:g].h
+  pointer: pkg.T
+  interface method: M | ()
+  binary: len(a) | 1
+  call: f | (x)
+  call: len | (a)
+  call: a.(interface{ M() }).M | ()
+  call: f(a, b)(c) | (d...)
+  call: f(a, b) | (c)
+  call: f | (a, b)
+  call: f | (...
+  call: a.b[c].(d) | (e)
+  selector: a.b.c | .d
+  selector: a.b | .c
+  selector: a | .b
+  index: a[1] | [b[2]]
+  index: a | [1]
+  index: b | [2]
+  slice of: a | [1:2]
+  slice of: a | [:]
+  slice of: a | [1:]
+  slice of: a | [:2]
+  slice of: a | [1:2:3]
+  slice of: a | [:2:3]
+  slice of: a | [f(x) : len(a)-1]
+  assertion: a.(int).b | .(*pkg.T)
+  selector: a.(int) | .b
+  assertion: a | .(int)
+  selector: a.(interface{ M() }) | .M
+  assertion: a | .(interface{ M() })
+  selector: a.b[c].(d)(e)[f:g] | .h
+  slice of: a.b[c].(d)(e) | [f:g]
+  assertion: a.b[c] | .(d)
+  index: a.b | [c]
+  selector: a | .b
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 3
+  int: 2
+  int: 3
+  int: 1
+declaration
+  var: conv1 | conv1 = []byte("x")
+  var: conv2 | conv2 = (*Point)(p)
+  var: conv3 | conv3 = <-chan int(c)
+  var: conv4 | conv4 = (<-chan int)(c)
+  var: conv5 | conv5 = (func())(x)
+  var: conv6 | conv6 = func() int(x)
+  var: conv7 | conv7 = map[string]int(nil)
+  var: conv8 | conv8 = chan<- int(c)
+  var: conv9 | conv9 = interface{}(x)
+  var: conva | conva = []pkg.T(x)
+  var: convb | convb = [2]a.b(x)
+  var: new1 | new1  = new(*T)
+  var: make1 | make1 = make(chan int, 5)
+  var: make2 | make2 = make([]pkg.T, 0)
+  var: make3 | make3 = make(map[a.K]a.V)
+  var: make4 | make4 = make(<-chan int)
+  var: expr1 | expr1 = (*T).Method
+  var: expr2 | expr2 = pkg.T.Method
+  var: expr3 | expr3 = interface{ M() }.M
+  array: 2 | a.b
+  slice: byte
+  slice: pkg.T
+  slice: pkg.T
+  map: string | int
+  map: a.K | a.V
+  channel: int
+  send channel: int
+  channel: int
+  receive channel: int
+  receive channel: int
+  interface method: M | ()
+  result: int
+  unary: *Point | Point
+  unary: <-chan int(c) | chan int(c)
+  unary: *T | T
+  unary: *T | T
+  call: []byte | ("x")
+  call: (*Point) | (p)
+  call: chan int | (c)
+  call: (<-chan int) | (c)
+  call: (func()) | (x)
+  call: func() int | (x)
+  call: map[string]int | (nil)
+  call: chan<- int | (c)
+  call: interface{} | (x)
+  call: []pkg.T | (x)
+  call: [2]a.b | (x)
+  call: new | (*T)
+  call: make | (chan int, 5)
+  call: make | ([]pkg.T, 0)
+  call: make | (map[a.K]a.V)
+  call: make | (<-chan int)
+  selector: (*T) | .Method
+  selector: pkg.T | .Method
+  selector: pkg | .T
+  selector: interface{ M() } | .M
+  string: "x"
+  int: 2
+  int: 5
+  int: 0
+declaration
+  var: lit1 | lit1 = Point{1, 2}
+  var: lit2 | lit2 = Point{x: 1, y: 2}
+  var: lit3 | lit3 = pkg.Point{}
+  var: lit4 | lit4 = []int{1, 2: 3, 'a': 4}
+  var: lit5 | lit5 = [...]string{"a", "b"}
+  var: lit6 | lit6 = [2]pkg.T{{1}, {x: 2}}
+  var: lit7 | lit7 = map[Point]string{{0, 0}: "a", {1, 1}: "b"}
+  var: lit8 | lit8 = struct{ a, b int }{1, 2}
+  var: lit9 | lit9 = [][]Point{{{0, 1}, {1, 2}}}
+  var: lita | lita = map[string][]int{...
+  var: litb | litb = []*Point{&Point{}, {1, 2}}
+  var: litc | litc = Point{1, 2}.x
+  var: litd | litd = []int{1, 2}[0]
+  var: lite | lite = T{}.M()
+  array: 2 | pkg.T
+  slice: int
+  slice: []Point
+  slice: Point
+  slice: int
+  slice: *Point
+  slice: int
+  map: Point | string
+  map: string | []int
+  pointer: Point
+  field: a, b | int
+  unary: &Point{} | Point{}
+  call: T{}.M | ()
+  selector: pkg | .Point
+  selector: Point{1, 2} | .x
+  index: []int{1, 2} | [0]
+  selector: T{} | .M
+  literal: Point | {1, 2}
+  literal: Point | {x: 1, y: 2}
+  literal: pkg.Point | {}
+  literal: []int | {1, 2: 3, 'a': 4}
+  literal: [...]string | {"a", "b"}
+  literal: [2]pkg.T | {{1}, {x: 2}}
+  literal: map[Point]string | {{0, 0}: "a", {1, 1}: "b"}
+  literal: struct{ a, b int } | {1, 2}
+  literal: [][]Point | {{{0, 1}, {1, 2}}}
+  literal: map[string][]int | {...
+  literal: []*Point | {&Point{}, {1, 2}}
+  literal: Point | {}
+  literal: Point | {1, 2}
+  literal: []int | {1, 2}
+  literal: T | {}
+  element: 1
+  element: 2
+  element: x | 1
+  element: y | 2
+  element: 1
+  element: 2 | 3
+  element: 'a' | 4
+  element: "a"
+  element: "b"
+  element: {1}
+  element: 1
+  element: {x: 2}
+  element: x | 2
+  element: {0, 0} | "a"
+  element: 0
+  element: 0
+  element: {1, 1} | "b"
+  element: 1
+  element: 1
+  element: 1
+  element: 2
+  element: {{0, 1}, {1, 2}}
+  element: {0, 1}
+  element: 0
+  element: 1
+  element: {1, 2}
+  element: 1
+  element: 2
+  element: "a" | {1, 2}
+  element: 1
+  element: 2
+  element: "b" | nil
+  element: &Point{}
+  element: {1, 2}
+  element: 1
+  element: 2
+  element: 1
+  element: 2
+  element: 1
+  element: 2
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 3
+  rune: 'a'
+  int: 4
+  string: "a"
+  string: "b"
+  int: 2
+  int: 1
+  int: 2
+  int: 0
+  int: 0
+  string: "a"
+  int: 1
+  int: 1
+  string: "b"
+  int: 1
+  int: 2
+  int: 0
+  int: 1
+  int: 1
+  int: 2
+  string: "a"
+  int: 1
+  int: 2
+  string: "b"
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 0
+declaration
+  var: fn1 | fn1 = func() {}
+  var: fn2 | fn2 = func(x, y int) int { return x + y }(1, 2)
+  var: fn3 | fn3 = func() (int, error) { return 0, nil }
+  var: fn4 | fn4 = func(a, b, c) func(T) (T) { return nil }
+  var: fn5 | fn5 = func(f func()) { f() }(func() { g() })
+  parameter: x, y | int
+  parameter: f | func()
+  unnamed parameter: int
+  unnamed parameter: error
+  unnamed parameter: a
+  unnamed parameter: b
+  unnamed parameter: c
+  unnamed parameter: T
+  unnamed parameter: T
+  result: int
+  result: (int, error)
+  result: func(T) (T)
+  result: (T)
+  function literal: func()
+  function literal: func(x, y int) int
+  function literal: func() (int, error)
+  function literal: func(a, b, c) func(T) (T)
+  function literal: func(f func())
+  function literal: func()
+  expression: f()
+  expression: g()
+  return: return x + y
+  return: return 0, nil
+  return: return nil
+  binary: x | y
+  call: func(x, y int) int { return x + y } | (1, 2)
+  call: func(f func()) { f() } | (func() { g() })
+  call: f | ()
+  call: g | ()
+  int: 1
+  int: 2
+  int: 0

@@ -1,0 +1,286 @@
+== []
+== [\n]
+== [\0040]
+== [# a]
+== [#]
+== [\t# a\n\n]
+== [#!/bin/sh]
+== [#!/bin/sh\na]
+command
+  name a
+== [\n#!a\nb]
+command
+  name b
+== [a]
+command
+  name a
+== [a b]
+command
+  name a
+  arg b
+== [a;]
+command
+  name a
+== [a &]
+command
+  name a
+&
+== [a\\\n]
+command
+  name a\\n
+== [a # b]
+command
+  name a
+== ['a']
+command
+  name
+    single 'a'
+== [a "b"]
+command
+  name a
+  arg
+    double "
+      text b
+== [a $b]
+command
+  name a
+  arg
+    variable $b
+== [a $]
+command
+  name a
+  arg
+    text $
+== [a ${b}]
+command
+  name a
+  arg
+    param b
+== [a $(b)]
+command
+  name a
+  arg
+    command substitution
+      command
+        name b
+== [a `b`]
+command
+  name a
+  arg
+    backquotes
+      command
+        name b
+== [a $((1))]
+command
+  name a
+  arg
+    arithmetic
+      number 1
+== [a <(b)]
+command
+  name a
+  arg
+    process substitution <(
+      command
+        name b
+== [a @(b)]
+command
+  name a
+  arg
+    glob @(
+      text b
+== [a*]
+command
+  name
+    text a
+    text *
+== [a=]
+command
+  assign a =
+== [a=1]
+command
+  assign a =
+    text 1
+== [a=(1)]
+command
+  assign a =()
+    element 1
+== [a=$b]
+command
+  assign a =
+    variable $b
+== [a=(1)\nb=""]
+command
+  assign a =()
+    element 1
+command
+  assign b =
+    double "
+== [declare]
+declaration declare
+== [declare a]
+declaration declare
+  arg a
+== [declare a=$b]
+declaration declare
+  assign a =
+    variable $b
+== [a >b]
+command
+  name a
+  redirect > b
+== [a >&2]
+command
+  name a
+  redirect >& 2
+== [a <<A]
+command
+  name a
+  redirect << A
+== [a <<A\n]
+command
+  name a
+  redirect << A
+here-document
+== [a <<A\nb]
+command
+  name a
+  redirect << A
+here-document
+  line
+    text b
+== [a <<A\nA]
+command
+  name a
+  redirect << A
+here-document
+  end A
+== [a <<A\nb\nA\nc]
+command
+  name a
+  redirect << A
+here-document
+  line
+    text b
+  end A\n
+command
+  name c
+== [a <<'A'\nb]
+command
+  name a
+  redirect << 'A'
+here-document
+  raw b
+== [a <<'A'\n$b\nA]
+command
+  name a
+  redirect << 'A'
+here-document
+  raw $b\n
+  end A
+== [a <<A\n$b]
+command
+  name a
+  redirect << A
+here-document
+  line
+    variable $b
+== [a <<A\n$b\nA]
+command
+  name a
+  redirect << A
+here-document
+  line
+    variable $b
+  end A
+== [a <<A <<B\nA\nb]
+command
+  name a
+  redirect << A
+  redirect << B
+here-document
+  end A\n
+here-document
+  line
+    text b
+== [a | b]
+command
+  name a
+|
+command
+  name b
+== [a && b]
+command
+  name a
+&&
+command
+  name b
+== [! a]
+prefix !
+command
+  name a
+== [!]
+prefix !
+== [time]
+prefix time
+== [(a)]
+subshell
+  command
+    name a
+== [{ a; }]
+group
+  command
+    name a
+== [if a; then b; fi]
+if
+  command
+    name a
+then
+  command
+    name b
+== [case a in esac]
+case a
+== [f() { a; }]
+function f
+  group
+    command
+      name a
+== [f() (a)]
+function f
+  subshell
+    command
+      name a
+== [[[ a ]]]
+conditional
+  word a
+== [[[ a = b ]]]
+conditional
+  test =
+    word a
+    word b
+== [((a))]
+arithmetic
+  name a
+== [coproc a]
+coproc
+  command
+    name a
+== [a\n\n\n]
+command
+  name a
+== [a\r]
+command
+  name a\r
+== [$a $b]
+command
+  name
+    variable $a
+  arg
+    variable $b
+== ["a"b'c']
+command
+  name
+    double "
+      text a
+    text b
+    single 'c'

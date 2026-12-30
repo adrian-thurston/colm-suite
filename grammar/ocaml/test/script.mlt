@@ -1,0 +1,15 @@
+#!/usr/bin/env ocaml
+#use "topfind";;
+#require "str";;
+#directory "a" #load "b.cma"
+let x = 1;;
+x + 1;;
+#show List;;
+#trace M.f;;
+#print_length 10;;
+#labels true;;
+let o = object method use = 1 end
+let y = o #use;;
+f x; g y
+type t = A of int;;
+A 1

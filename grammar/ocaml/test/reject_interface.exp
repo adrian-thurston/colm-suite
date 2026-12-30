@@ -1,0 +1,20 @@
+val x
+<stdin>:1:6: parse error
+val x : int=1
+<stdin>:1:12: parse error
+open M;;let x = 1
+<stdin>:1:9: parse error
+type t =
+<stdin>:1:9: parse error
+module M = struct end
+<stdin>:1:12: parse error
+module M : sig val x : int
+<stdin>:1:27: parse error
+external f : int
+<stdin>:1:17: parse error
+exception E of int=F
+<stdin>:1:19: parse error
+class c = object end
+<stdin>:1:9: parse error
+open M;;x
+<stdin>:1:9: parse error

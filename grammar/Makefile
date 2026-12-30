@@ -1,4 +1,4 @@
-SUBDIRS = rust pcre dns c++ python go make bash yaml julia
+SUBDIRS = rust pcre dns c++ python go make bash yaml julia ocaml
 
 all: rust pcre dns
 	for d in $(SUBDIRS); do ( cd $$d && $(MAKE) ); done

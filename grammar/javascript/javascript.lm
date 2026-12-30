@@ -1,0 +1,1253 @@
+#
+# JavaScript: ECMAScript 2025, scripts and modules, and using declarations.
+#
+#   include 'javascript.lm'
+#   parse P: program[ stdin ]
+#
+# program is a whole file. Other types can be parsed on their own as well, such
+# as statement and expression.
+#
+# Semicolons that the source leaves out are left out of the tree too, so a tree
+# prints as the text it came from. A statement that ends without one has an asi
+# or an asi_bare in place of the `;, or nothing at the end of the input. The
+# exception is a file with nothing but blanks and comments: its tree is empty,
+# and has no place for them.
+#
+# The line end after a statement with no semicolon is with the last token of the
+# statement. A program that replaces that token has to put a line end or a
+# semicolon after the new one, or the next statement ends up on the same line.
+#
+# An error in a statement makes the parser try the other ways to read what came
+# before it in the statement, and in the statements around that. This takes a
+# second or two when a whole minified file is one statement. In arrays nested in
+# each other, or assignments in parentheses, the time nearly doubles with each
+# level, and is about a second at 16.
+#
+# The grammar takes some programs that JavaScript doesn't:
+#
+# - It leaves out the rules that need more than the syntax, such as those on
+#   return outside a function, await outside an async one, duplicate names, what
+#   can be assigned to, or what strict mode forbids.
+# - `a || b ?? c` doesn't need its parentheses.
+# - A line break before => is allowed.
+# - A declaration can be the body of an if, a loop or a label.
+#
+# And it doesn't take some that JavaScript does:
+#
+# - await and yield are always keywords. A sloppy mode script can use them as
+#   names.
+# - A for-in's variable can't have an initializer.
+# - <!-- and --> don't start comments.
+# - A line ends at \n. After a \r, U+2028 or U+2029 alone, a semicolon can't be
+#   left out.
+#
+
+#
+# Text
+#
+
+rl newline
+	/ '\n' | '\r' | 0xE2 0x80 ( 0xA8 | 0xA9 ) /
+
+rl blank /
+	[ \t\v\f] |
+	0xC2 0xA0 |
+	0xE1 0x9A 0x80 |
+	0xE2 0x80 ( 0x80 .. 0x8A | 0xAF ) |
+	0xE2 0x81 0x9F |
+	0xE3 0x80 0x80 |
+	0xEF 0xBB 0xBF
+/
+
+# Up to, and not including, the end of the line.
+rl line_comment / '//' (
+		^( '\n' | '\r' | 0xE2 ) |
+		0xE2 ^0x80 |
+		0xE2 0x80 ^( 0xA8 | 0xA9 )
+	)* /
+
+rl block_comment
+	/ '/*' any* :>> '*/' /
+
+# Matches when the token before it is the last on its line. A line comment runs
+# to the end of the line, so the start of one is enough.
+rl to_line_end /
+	( blank | '/*' ( any* -- ( '*/' | newline ) ) '*/' )*
+	( newline | '//' | '/*' ( any* -- ( '*/' | newline ) ) newline )
+/
+
+rl utf8_tail
+	/ 0x80 .. 0xBF /
+
+rl utf8_char /
+	0xC2 .. 0xDF utf8_tail |
+	0xE0 .. 0xEF utf8_tail{2} |
+	0xF0 .. 0xF4 utf8_tail{3}
+/
+
+rl unicode_escape
+	/ '\\u' ( xdigit{4} | '{' xdigit+ '}' ) /
+
+# Takes every character past ASCII that isn't a space or a line break, rather
+# than only those that Unicode lists for identifiers.
+rl ident_start
+	/ alpha | '_' | '$' | unicode_escape | ( utf8_char - blank - newline ) /
+
+rl ident
+	/ ident_start ( ident_start | digit )* /
+
+rl digits
+	/ digit ( '_'? digit )* /
+
+rl exponent
+	/ [eE] [+\-]? digits /
+
+rl decimal_integer
+	/ '0' | [1-9] ( '_'? digit )* /
+
+rl regex_class
+	/ '[' ( [^\]\\\n\r] | '\\' [^\n\r] )* ']' /
+
+rl regex_char
+	/ [^/\\\[\n\r] | '\\' [^\n\r] | regex_class /
+
+#
+# Tokens
+#
+# The parser says which of the lex blocks can hold the next token. When more
+# than one can, they are tried in the order they are in here, so the order
+# counts.
+#
+
+lex
+	# Reserved words
+	literal `await `break `case `catch `class `const `continue `debugger
+	literal `default `delete `do `else `export `extends `false `finally
+	literal `for `function `if `import `in `instanceof `new `null `return
+	literal `super `switch `this `throw `true `try `typeof `var `void
+	literal `while `with `yield
+
+	# Words that are keywords only in some places, and names elsewhere
+	literal `as `async `from `get `let `meta `of `set `static `target `using
+
+	literal `{ `} `( `) `[ `] `; `, `: `. `... `?. `=>
+
+	literal `+ `- `* `/ `% `** `++ `-- `<< `>> `>>> `& `| `^ `~
+	literal `&& `|| `?? `! `== `!= `=== `!== `< `> `<= `>=
+
+	literal `= `+= `-= `*= `/= `%= `**= `<<= `>>= `>>>= `&= `|= `^=
+	literal `&&= `||=
+
+	# As a literal, its text in the C code colm writes makes gcc warn about a
+	# trigraph.
+	token coalesce_assign /'??='/
+
+	token question /'?'/
+
+	# In a?.5:b, the ? is the operator and .5 is a number.
+	token question_number /'?.' digit/
+	{
+		input->push( make_token( typeid<question>, input->pull( 1 ) ) )
+	}
+
+	# The words that a line break after them cuts off from what follows. The
+	# token is the word alone.
+	token async_eol /'async' to_line_end/
+	{
+		input->push( make_token( typeid<async_eol>, input->pull( 5 ) ) )
+	}
+	token break_eol /'break' to_line_end/
+	{
+		input->push( make_token( typeid<break_eol>, input->pull( 5 ) ) )
+	}
+	token continue_eol /'continue' to_line_end/
+	{
+		input->push( make_token( typeid<continue_eol>, input->pull( 8 ) ) )
+	}
+	token return_eol /'return' to_line_end/
+	{
+		input->push( make_token( typeid<return_eol>, input->pull( 6 ) ) )
+	}
+	token throw_eol /'throw' to_line_end/
+	{
+		input->push( make_token( typeid<throw_eol>, input->pull( 5 ) ) )
+	}
+	token using_eol /'using' to_line_end/
+	{
+		input->push( make_token( typeid<using_eol>, input->pull( 5 ) ) )
+	}
+	token yield_eol /'yield' to_line_end/
+	{
+		input->push( make_token( typeid<yield_eol>, input->pull( 5 ) ) )
+	}
+
+	token id /ident/
+	token private_name /'#' ident/
+
+	token number /
+		( decimal_integer | '0' digit* [89] digit* ) ( '.' digits? )? exponent? |
+		'.' digits exponent? |
+		'0' [0-7]+ |
+		decimal_integer 'n' |
+		'0' [xX] xdigit ( '_'? xdigit )* 'n'? |
+		'0' [oO] [0-7] ( '_'? [0-7] )* 'n'? |
+		'0' [bB] [01] ( '_'? [01] )* 'n'?
+	/
+
+	token string /
+		'"' ( [^"\\\n\r] | '\\' ( any | '\r\n' ) )* '"' |
+		"'" ( [^'\\\n\r] | '\\' ( any | '\r\n' ) )* "'"
+	/
+
+	# -ni, since the spaces after it are part of the template.
+	token template_open /'`'/ -ni
+
+	token hashbang /'#!' [^\n\r]*/
+
+	ignore whitespace /( blank | newline )+/
+	ignore comment /line_comment | block_comment/
+end
+
+# A / where an expression can start. After an expression, the parser takes the
+# operators above instead.
+lex
+	token regex
+		/'/' ( regex_char - '*' ) regex_char* '/' ( ident_start | digit )*/
+
+	ignore /( blank | newline )+/
+	ignore /line_comment | block_comment/
+end
+
+# The text of a template.
+lex
+	literal `${
+
+	# A $ that no { follows is on its own.
+	token template_chars /( [^`\\$] | '\\' any )+ | '$'/
+end
+
+lex
+	token template_close /'`'/
+
+	ignore /( blank | newline )+/
+	ignore /line_comment | block_comment/
+end
+
+lex
+	# Ends a ${ in a template. -ni, since the spaces after it are part of the
+	# template too.
+	token substitution_close /'}'/ -ni
+
+	ignore /( blank | newline )+/
+	ignore /line_comment | block_comment/
+end
+
+#
+# Automatic semicolon insertion
+#
+# The scanner gets to these two blocks when the parser can't take the next
+# token, and a statement could end before it. That is when JavaScript inserts a
+# semicolon, if the next token is a } or is on a new line. Both tokens are
+# empty, and the productions that use them check for the new line.
+#
+# After an expression, the parser can take a ( or a +, but an error further on
+# makes it back up and try these blocks. A semicolon mustn't go in then. asi is
+# for what can't go on with an expression, and asi_bare for what could, whose
+# productions check that the statement doesn't end in one. Nothing matches both,
+# so the parser never tries a place twice.
+#
+
+rl asi_start /
+	ident | digit | '.' digit | '"' | "'" | '#' | '{' | '}' | '~' |
+	'++' | '--' | '!' ^'='
+/
+
+lex
+	# Line is the line of the next token, or 0 if that is a }, which doesn't
+	# need a new line.
+	token asi
+		Line: int
+		//
+
+	# The grammar doesn't use this token, so the parser goes on to the next
+	# block. So it does with asi_bare_never, below.
+	token asi_never /'in' | 'instanceof'/
+
+	token asi_before_brace /'}'/
+	{
+		input->push( make_token( typeid<asi>, "", 0 ) )
+	}
+
+	token asi_before /asi_start/
+	{
+		input->push( make_token( typeid<asi>, "", match_text.line ) )
+	}
+
+	ignore /( blank | newline )+/
+	ignore /line_comment | block_comment/
+end
+
+lex
+	# Next is the start of the next token.
+	token asi_bare
+		Line: int
+		Next: str
+		//
+
+	ignore /( blank | newline )+/
+	ignore /line_comment | block_comment/
+
+	token asi_bare_before_word /'in' | 'instanceof'/
+	{
+		input->push( make_token( typeid<asi_bare>, "", match_text.line, match_text ) )
+	}
+
+	token asi_bare_never /asi_start/
+
+	token asi_bare_before /any/
+	{
+		input->push( make_token( typeid<asi_bare>, "", match_text.line, match_text ) )
+	}
+end
+
+# The last token in T, or nil if there is none. It isn't always an id, but its
+# fields can be read through one.
+id last_token( T: any )
+{
+	for C: any in rev_child( T ) {
+		Token: id = last_token( C )
+		if ( Token )
+			return Token
+	}
+
+	if ( $T == "" )
+		return nil
+	return cast<id>( T )
+}
+
+# Whether the token after T, on line Line, is on a new line.
+bool new_line( T: any, Line: int )
+{
+	Last: id = last_token( T )
+	return Line != Last.line
+}
+
+# Whether Next, the start of the token after T, could go on with an expression
+# that T ends in.
+bool goes_on( T: any, Next: str )
+{
+	Last: id = last_token( T )
+	if ( Last.data == "++" || Last.data == "--" )
+		return ! ( Next == '(' || Next == '[' || Next == '`' )
+
+	InExpression: bool = false
+	for E: assignment_expression in T {
+		End: id = last_token( E )
+		if ( End.pos == Last.pos ) {
+			InExpression = true
+
+			# Nothing goes on with x => {}, or with a yield at the end of a line.
+			if match E [arrow_parameters `=> function_body]
+				return false
+			if match E [`async arrow_parameters `=> function_body]
+				return false
+			if match E [yield_eol]
+				return false
+		}
+	}
+	return InExpression
+}
+
+# The text of the first token in T.
+str first_text( T: any )
+{
+	IsToken: bool = true
+	for C: any in child( T ) {
+		IsToken = false
+		Text: str = first_text( C )
+		if ( Text != "" )
+			return Text
+	}
+
+	if ( IsToken )
+		return $T
+	return ""
+}
+
+# Whether T, an expression, starts in a way that JavaScript reads as a
+# declaration.
+bool starts_declaration( T: any )
+{
+	First: str = first_text( T )
+	if ( First == "function" || First == "class" )
+		return true
+
+	if ( First == "async" ) {
+		for P: primary_expression in T {
+			if ( P.function_expression )
+				return true
+			return false
+		}
+	}
+	return false
+}
+
+#
+# Names
+#
+
+def identifier
+	[id]
+|	[`as]
+|	[`async]
+|	[async_eol]
+|	[`from]
+|	[`get]
+|	[`let]
+|	[`meta]
+|	[`of]
+|	[`set]
+|	[`static]
+|	[`target]
+|	[`using]
+|	[using_eol]
+
+def reserved_word
+	[`await]
+|	[`break]
+|	[break_eol]
+|	[`case]
+|	[`catch]
+|	[`class]
+|	[`const]
+|	[`continue]
+|	[continue_eol]
+|	[`debugger]
+|	[`default]
+|	[`delete]
+|	[`do]
+|	[`else]
+|	[`export]
+|	[`extends]
+|	[`false]
+|	[`finally]
+|	[`for]
+|	[`function]
+|	[`if]
+|	[`import]
+|	[`in]
+|	[`instanceof]
+|	[`new]
+|	[`null]
+|	[`return]
+|	[return_eol]
+|	[`super]
+|	[`switch]
+|	[`this]
+|	[`throw]
+|	[throw_eol]
+|	[`true]
+|	[`try]
+|	[`typeof]
+|	[`var]
+|	[`void]
+|	[`while]
+|	[`with]
+|	[`yield]
+|	[yield_eol]
+
+# The name of a property, which can be any word.
+def identifier_name
+	[identifier]
+|	[reserved_word]
+
+def property_name
+	[identifier_name]
+|	[string]
+|	[number]
+|	[`[ assignment_expression `]] :Computed
+
+def member_name
+	[identifier_name]
+|	[private_name]
+
+#
+# Primary expressions
+#
+
+def literal_value
+	[`null]
+|	[`true]
+|	[`false]
+|	[number]
+|	[string]
+
+def template_part
+	[template_chars]
+|	[`${ expression substitution_close] :Substitution
+
+def template
+	[template_open template_part* template_close]
+
+def spread_element
+	[`... assignment_expression]
+
+def array_item
+	[assignment_expression]
+|	[spread_element]
+
+# An item is absent in a hole, such as the one in [a,,b], after a comma at the
+# end, and in []. The list starts with an item, not with nothing, so that the
+# parser can put off choosing between this and a pattern until it has read one.
+def array_items
+	[array_items `, Item: array_item?]
+|	[Item: array_item?]
+
+def array_literal
+	[`[ array_items `]]
+
+def initializer
+	[`= assignment_expression]
+
+def method_definition
+	[method_name parameters function_body] :Method
+|	[`* method_name parameters function_body] :Generator
+|	[`async method_name parameters function_body] :Async
+|	[`async `* method_name parameters function_body] :AsyncGenerator
+|	[`get method_name `( `) function_body] :Getter
+|	[`set method_name `( parameter Comma: `,`? `) function_body] :Setter
+
+def method_name
+	[property_name]
+|	[private_name]
+
+def property_definition
+	[property_name `: assignment_expression] :Property
+|	[identifier] :Shorthand
+|	[spread_element] :Spread
+|	[method_definition] :Method
+
+def property_list
+	[property_list `, property_definition]
+|	[property_definition]
+
+def object_literal
+	[`{ `}]
+|	[`{ property_list Comma: `,`? `}]
+
+def primary_expression
+	[identifier]
+|	[literal_value]
+|	[`this] :This
+|	[array_literal]
+|	[object_literal]
+|	[function_expression]
+|	[class_expression]
+|	[regex]
+|	[template]
+|	[`( expression `)] :Paren
+
+#
+# Members and calls
+#
+
+def argument
+	[assignment_expression]
+|	[spread_element]
+
+def argument_list
+	[argument_list `, argument]
+|	[argument]
+
+def arguments
+	[`( `)]
+|	[`( argument_list Comma: `,`? `)]
+
+def member_expression
+	[primary_expression]
+|	[Of: member_expression `. member_name] :Dot
+|	[Of: member_expression `[ expression `]] :Index
+|	[Of: member_expression template] :Tagged
+|	[`super `. member_name] :SuperDot
+|	[`super `[ expression `]] :SuperIndex
+|	[`new Of: member_expression arguments] :New
+|	[`new `. `target] :NewTarget
+|	[`import `. `meta] :ImportMeta
+
+# A new with no arguments.
+def new_expression
+	[member_expression]
+|	[`new Of: new_expression] :New
+
+# What can follow a ?.
+def optional_link
+	[member_name] :Dot
+|	[`[ expression `]] :Index
+|	[arguments] :Call
+
+# A call, or what follows one in the same chain.
+def call_expression
+	[Callee: member_expression arguments] :Call
+|	[`super arguments] :Super
+|	[`import arguments] :Import
+|	[Callee: call_expression arguments] :CallAgain
+|	[Of: call_expression `. member_name] :Dot
+|	[Of: call_expression `[ expression `]] :Index
+|	[Of: call_expression template] :Tagged
+|	[OfMember: member_expression `?. optional_link] :Optional
+|	[Of: call_expression `?. optional_link] :OptionalAgain
+
+def lhs_expression
+	[call_expression]
+|	[new_expression]
+
+#
+# Operators
+#
+
+def postfix_expression
+	[lhs_expression]
+|	[lhs_expression Op: `++] :Increment
+	{
+		if ( new_line( r1, lhs.Op.line ) )
+			reject
+	}
+|	[lhs_expression Op: `--] :Decrement
+	{
+		if ( new_line( r1, lhs.Op.line ) )
+			reject
+	}
+
+def unary_expression
+	[postfix_expression]
+|	[`delete Of: unary_expression] :Delete
+|	[`void Of: unary_expression] :Void
+|	[`typeof Of: unary_expression] :Typeof
+|	[`+ Of: unary_expression] :Plus
+|	[`- Of: unary_expression] :Minus
+|	[`~ Of: unary_expression] :BitNot
+|	[`! Of: unary_expression] :Not
+|	[`await Of: unary_expression] :Await
+|	[`++ Of: unary_expression] :Increment
+|	[`-- Of: unary_expression] :Decrement
+
+# ** groups to the right, and takes no unary operator on its left.
+def exponent_expression
+	[unary_expression]
+|	[Left: postfix_expression `** Right: exponent_expression] :Power
+
+left `|| , `??
+left `&&
+left `|
+left `^
+left `&
+left `== , `!= , `=== , `!==
+left `< , `> , `<= , `>= , `in , `instanceof
+left `<< , `>> , `>>>
+left `+ , `-
+left `* , `/ , `%
+
+def binary_expression
+	[exponent_expression]
+|	[Left: binary_expression `|| Right: binary_expression] :Or
+|	[Left: binary_expression `?? Right: binary_expression] :Coalesce
+|	[Left: binary_expression `&& Right: binary_expression] :And
+|	[Left: binary_expression `| Right: binary_expression] :BitOr
+|	[Left: binary_expression `^ Right: binary_expression] :BitXor
+|	[Left: binary_expression `& Right: binary_expression] :BitAnd
+|	[Left: binary_expression `== Right: binary_expression] :Equal
+|	[Left: binary_expression `!= Right: binary_expression] :NotEqual
+|	[Left: binary_expression `=== Right: binary_expression] :Same
+|	[Left: binary_expression `!== Right: binary_expression] :NotSame
+|	[Left: binary_expression `< Right: binary_expression] :Less
+|	[Left: binary_expression `> Right: binary_expression] :Greater
+|	[Left: binary_expression `<= Right: binary_expression] :LessEqual
+|	[Left: binary_expression `>= Right: binary_expression] :GreaterEqual
+|	[Left: binary_expression `in Right: binary_expression] :In
+|	[private_name `in Right: binary_expression] :PrivateIn
+|	[Left: binary_expression `instanceof Right: binary_expression] :Instanceof
+|	[Left: binary_expression `<< Right: binary_expression] :ShiftLeft
+|	[Left: binary_expression `>> Right: binary_expression] :ShiftRight
+|	[Left: binary_expression `>>> Right: binary_expression] :ShiftRightZero
+|	[Left: binary_expression `+ Right: binary_expression] :Add
+|	[Left: binary_expression `- Right: binary_expression] :Subtract
+|	[Left: binary_expression `* Right: binary_expression] :Multiply
+|	[Left: binary_expression `/ Right: binary_expression] :Divide
+|	[Left: binary_expression `% Right: binary_expression] :Remainder
+
+def conditional_expression
+	[binary_expression]
+|	[
+		Test: binary_expression question
+		Then: assignment_expression `: Else: assignment_expression
+	] :Conditional
+
+#
+# Assignment
+#
+
+def assignment_operator
+	[`+=]
+|	[`-=]
+|	[`*=]
+|	[`/=]
+|	[`%=]
+|	[`**=]
+|	[`<<=]
+|	[`>>=]
+|	[`>>>=]
+|	[`&=]
+|	[`|=]
+|	[`^=]
+|	[`&&=]
+|	[`||=]
+|	[coalesce_assign]
+
+# An array or an object literal on the left of an = is a pattern instead.
+def simple_target
+	[lhs_expression]
+	{
+		if match r1 [array_literal]
+			reject
+		if match r1 [object_literal]
+			reject
+	}
+
+def assignment_target
+	[simple_target]
+|	[object_assignment_pattern]
+|	[array_assignment_pattern]
+
+def target_element
+	[assignment_target Default: initializer?]
+
+def target_property
+	[identifier Default: initializer?] :Shorthand
+|	[property_name `: target_element] :Property
+
+def target_property_list
+	[target_property_list `, target_property]
+|	[target_property]
+
+def rest_target
+	[`... assignment_target]
+
+def object_assignment_pattern
+	[`{ `}]
+|	[`{ target_property_list Comma: `,`? `}]
+|	[`{ target_property_list `, rest_target `}]
+|	[`{ rest_target `}]
+
+def target_items
+	[target_items `, Item: target_element?]
+|	[Item: target_element?]
+
+def array_assignment_pattern
+	[`[ target_items `]]
+|	[`[ target_items `, rest_target `]]
+|	[`[ rest_target `]]
+
+def arrow_parameters
+	[identifier]
+|	[parameters]
+
+def arrow_body
+	[function_body]
+|	[assignment_expression]
+	{
+		if ( first_text( r1 ) == "{" )
+			reject
+	}
+
+def arrow_function
+	[arrow_parameters `=> arrow_body] :Arrow
+|	[`async arrow_parameters `=> arrow_body] :Async
+
+def yield_expression
+	[`yield assignment_expression] :Yield
+|	[`yield `* assignment_expression] :Delegate
+|	[`yield] :Empty
+|	[yield_eol] :EmptyEol
+
+def assignment_expression
+	[conditional_expression]
+|	[yield_expression]
+|	[arrow_function]
+|	[assignment_target `= Value: assignment_expression] :Assign
+|	[simple_target assignment_operator Value: assignment_expression] :Update
+
+def expression
+	[expression `, assignment_expression] :Comma
+|	[assignment_expression]
+
+#
+# Declarations
+#
+
+def binding_identifier
+	[identifier]
+
+def binding
+	[binding_identifier]
+|	[object_binding_pattern]
+|	[array_binding_pattern]
+
+def binding_element
+	[binding Default: initializer?]
+
+def binding_property
+	[binding_identifier Default: initializer?] :Shorthand
+|	[property_name `: binding_element] :Property
+
+def binding_property_list
+	[binding_property_list `, binding_property]
+|	[binding_property]
+
+def rest_binding
+	[`... binding]
+
+def object_binding_pattern
+	[`{ `}]
+|	[`{ binding_property_list Comma: `,`? `}]
+|	[`{ binding_property_list `, rest_binding `}]
+|	[`{ rest_binding `}]
+
+def binding_items
+	[binding_items `, Item: binding_element?]
+|	[Item: binding_element?]
+
+def array_binding_pattern
+	[`[ binding_items `]]
+|	[`[ binding_items `, rest_binding `]]
+|	[`[ rest_binding `]]
+
+# A pattern needs its initializer. In a for-in or a for-of it has none, but that
+# is a for_binding.
+def declarator
+	[binding initializer]
+|	[binding_identifier]
+
+def declarator_list
+	[declarator_list `, declarator]
+|	[declarator]
+
+def variable_kind
+	[`var]
+|	[`let]
+|	[`const]
+
+def using_kind
+	[`using]
+|	[`await `using]
+
+def using_declarator
+	[binding_identifier initializer]
+
+def using_list
+	[using_list `, using_declarator]
+|	[using_declarator]
+
+def variable_declaration
+	[variable_kind declarator_list] :Variable
+|	[using_kind using_list] :Using
+
+#
+# Functions
+#
+
+def parameter
+	[binding_element]
+
+def parameter_list
+	[parameter_list `, parameter]
+|	[parameter]
+
+def rest_parameter
+	[rest_binding]
+
+def parameters
+	[`( `)]
+|	[`( parameter_list Comma: `,`? `)]
+|	[`( parameter_list `, rest_parameter `)]
+|	[`( rest_parameter `)]
+
+def function_body
+	[`{ complete_statement* `}]
+
+def function_keyword
+	[`function] :Function
+|	[`function `*] :Generator
+|	[`async `function] :Async
+|	[`async `function `*] :AsyncGenerator
+
+def function_declaration
+	[function_keyword binding_identifier parameters function_body]
+
+def function_expression
+	[function_keyword binding_identifier parameters function_body]
+|	[function_keyword parameters function_body]
+
+#
+# Classes
+#
+
+def field_definition
+	[method_name initializer]
+|	[method_name]
+
+def class_member
+	[method_definition]
+|	[field_definition `;]
+|	[field_definition asi]
+	{
+		if ( r2.Line > 0 && ! new_line( r1, r2.Line ) )
+			reject
+	}
+|	[field_definition asi_bare]
+	{
+		if ( ! new_line( r1, r2.Line ) || goes_on( r1, r2.Next ) )
+			reject
+	}
+
+def static_block
+	[`static `{ complete_statement* `}]
+
+def class_element
+	[class_member] :Member
+|	[`static class_member] :Static
+|	[static_block] :StaticBlock
+|	[`;] :Empty
+
+def class_heritage
+	[`extends lhs_expression]
+
+def class_body
+	[`{ class_element* `}]
+
+def class_declaration
+	[`class binding_identifier class_body]
+|	[`class binding_identifier class_heritage class_body]
+
+def class_expression
+	[`class class_body]
+|	[`class class_heritage class_body]
+|	[`class binding_identifier class_body]
+|	[`class binding_identifier class_heritage class_body]
+
+#
+# Statements
+#
+
+def block
+	[`{ complete_statement* `}]
+
+def expression_statement
+	[expression]
+	{
+		if ( first_text( r1 ) == "{" || starts_declaration( r1 ) )
+			reject
+	}
+
+def return_statement
+	[`return expression]
+|	[`return]
+|	[return_eol]
+
+def break_statement
+	[`break identifier]
+|	[`break]
+|	[break_eol]
+
+def continue_statement
+	[`continue identifier]
+|	[`continue]
+|	[continue_eol]
+
+def throw_statement
+	[`throw expression]
+
+# The statements that end in a semicolon, without it.
+def simple_statement
+	[variable_declaration]
+|	[return_statement]
+|	[break_statement]
+|	[continue_statement]
+|	[throw_statement]
+|	[`debugger] :Debugger
+|	[expression_statement]
+
+# The production with the else goes first, so an else belongs to the nearest if.
+def else_clause
+	Open: int
+
+	[`else statement]
+	{
+		lhs.Open = r2.Open
+	}
+|	[] :None
+
+def if_statement
+	Open: int
+
+	[`if `( expression `) Then: complete_statement else_clause] :If
+	{
+		lhs.Open = r6.Open
+	}
+|	[`if `( expression `) Last: open_statement] :IfOpen
+	{
+		lhs.Open = 1
+	}
+
+def while_statement
+	Open: int
+
+	[`while `( expression `) statement]
+	{
+		lhs.Open = r5.Open
+	}
+
+# The semicolon can always be left out, even with no line break after the ).
+def do_statement
+	[`do complete_statement `while `( expression `) Semicolon: `;`?]
+
+def for_binding
+	[variable_kind binding] :Variable
+|	[using_kind binding_identifier] :Using
+|	[assignment_target] :Target
+
+def for_initializer
+	[variable_declaration]
+|	[expression]
+
+def for_statement
+	Open: int
+
+	[`for `( for_binding `in expression `) statement] :ForIn
+	{
+		lhs.Open = r7.Open
+	}
+|	[`for `( for_binding `of assignment_expression `) statement] :ForOf
+	{
+		lhs.Open = r7.Open
+	}
+|	[`for `await `( for_binding `of assignment_expression `) statement] :ForAwait
+	{
+		lhs.Open = r8.Open
+	}
+|	[
+		`for `( Init: for_initializer? `; Test: expression? `; Step: expression? `)
+		statement
+	] :For
+	{
+		lhs.Open = r9.Open
+	}
+
+def with_statement
+	Open: int
+
+	[`with `( expression `) statement]
+	{
+		lhs.Open = r5.Open
+	}
+
+def labeled_statement
+	Open: int
+
+	[identifier `: statement]
+	{
+		lhs.Open = r3.Open
+	}
+
+def switch_clause
+	[`case expression `: complete_statement*] :Case
+|	[`default `: complete_statement*] :Default
+
+def switch_statement
+	[`switch `( expression `) `{ switch_clause* `}]
+
+def catch_clause
+	[`catch `( binding `) block]
+|	[`catch block]
+
+def finally_clause
+	[`finally block]
+
+def try_statement
+	[`try block catch_clause finally_clause]
+|	[`try block catch_clause]
+|	[`try block finally_clause]
+
+# Open is set when the semicolon at the end was left out, and nothing says yet
+# that it can be. Only the last statement of the input can stay that way:
+# complete_statement takes none that is open.
+def statement
+	Open: int
+
+	[block]
+|	[`;] :Empty
+|	[if_statement]
+	{
+		lhs.Open = r1.Open
+	}
+|	[for_statement]
+	{
+		lhs.Open = r1.Open
+	}
+|	[while_statement]
+	{
+		lhs.Open = r1.Open
+	}
+|	[do_statement]
+|	[switch_statement]
+|	[try_statement]
+|	[with_statement]
+	{
+		lhs.Open = r1.Open
+	}
+|	[labeled_statement]
+	{
+		lhs.Open = r1.Open
+	}
+|	[function_declaration]
+|	[class_declaration]
+|	[simple_statement `;] :Simple
+|	[simple_statement asi] :SimpleAsi
+	{
+		if ( r2.Line > 0 && ! new_line( r1, r2.Line ) )
+			reject
+	}
+|	[simple_statement asi_bare] :SimpleAsiBare
+	{
+		if ( ! new_line( r1, r2.Line ) || goes_on( r1, r2.Next ) )
+			reject
+	}
+|	[simple_statement] :SimpleOpen
+	{
+		lhs.Open = 1
+	}
+
+def complete_statement
+	[statement]
+	{
+		if ( r1.Open )
+			reject
+	}
+
+def open_statement
+	[statement]
+	{
+		if ( ! r1.Open )
+			reject
+	}
+
+#
+# Modules
+#
+
+def module_name
+	[identifier_name]
+|	[string]
+
+def from_clause
+	[`from string Attributes: import_attributes?]
+
+def import_attribute
+	[identifier_name `: string]
+|	[Key: string `: Value: string]
+
+def import_attribute_list
+	[import_attribute_list `, import_attribute]
+|	[import_attribute]
+
+def import_attributes
+	[`with `{ `}]
+|	[`with `{ import_attribute_list Comma: `,`? `}]
+
+def import_specifier
+	[binding_identifier] :Name
+|	[module_name `as binding_identifier] :As
+
+def import_specifier_list
+	[import_specifier_list `, import_specifier]
+|	[import_specifier]
+
+def named_imports
+	[`{ `}]
+|	[`{ import_specifier_list Comma: `,`? `}]
+
+def namespace_import
+	[`* `as binding_identifier]
+
+def import_clause
+	[Default: binding_identifier]
+|	[namespace_import]
+|	[named_imports]
+|	[Default: binding_identifier `, namespace_import]
+|	[Default: binding_identifier `, named_imports]
+
+def import_declaration
+	[`import import_clause from_clause]
+|	[`import string Attributes: import_attributes?] :Bare
+
+def export_specifier
+	[module_name] :Name
+|	[Local: module_name `as Exported: module_name] :As
+
+def export_specifier_list
+	[export_specifier_list `, export_specifier]
+|	[export_specifier]
+
+def named_exports
+	[`{ `}]
+|	[`{ export_specifier_list Comma: `,`? `}]
+
+def export_declaration
+	[`export `* from_clause] :All
+|	[`export `* `as module_name from_clause] :AllAs
+|	[`export named_exports from_clause] :NamedFrom
+|	[`export named_exports] :Named
+|	[`export variable_declaration] :Variable
+|	[`export `default assignment_expression] :Default
+	{
+		if ( starts_declaration( r3 ) )
+			reject
+	}
+
+# The exports that don't end in a semicolon.
+def export_definition
+	[`export function_declaration] :Function
+|	[`export class_declaration] :Class
+|	[`export `default function_expression] :DefaultFunction
+|	[`export `default class_expression] :DefaultClass
+
+def module_declaration
+	[import_declaration]
+|	[export_declaration]
+
+def complete_declaration
+	[module_declaration `;]
+|	[module_declaration asi]
+	{
+		if ( r2.Line > 0 && ! new_line( r1, r2.Line ) )
+			reject
+	}
+|	[module_declaration asi_bare]
+	{
+		if ( ! new_line( r1, r2.Line ) || goes_on( r1, r2.Next ) )
+			reject
+	}
+
+# Each item is final once it is parsed, so an error in a later one doesn't make
+# the parser go back over it.
+def program_item
+	[complete_statement] commit
+|	[export_definition] commit
+|	[complete_declaration] commit
+
+# The last statement, when it ends without a semicolon at the end of the input.
+def open_item
+	[statement]
+|	[module_declaration]
+
+def program
+	[Hashbang: hashbang? Items: program_item<* Last: open_item?]

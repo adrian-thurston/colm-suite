@@ -1,0 +1,224 @@
+ExpressionStatement: a + b * c - d;
+  BinaryExpression: a + b * c - d
+    BinaryExpression: a + b * c
+      BinaryExpression: b * c
+ExpressionStatement: a - b - c;
+  BinaryExpression: a - b - c
+    BinaryExpression: a - b
+ExpressionStatement: a ** b ** c;
+  BinaryExpression: a ** b ** c
+    BinaryExpression: b ** c
+ExpressionStatement: (-a) ** b;
+  BinaryExpression: (-a) ** b
+    UnaryExpression: -a
+ExpressionStatement: a || b && c | d ^ e & f == g < h << i + j * k;
+  LogicalExpression: a || b && c | d ^ e & f == g < h << i + j * k
+    LogicalExpression: b && c | d ^ e & f == g < h << i + j * k
+      BinaryExpression: c | d ^ e & f == g < h << i + j * k
+        BinaryExpression: d ^ e & f == g < h << i + j * k
+          BinaryExpression: e & f == g < h << i + j * k
+            BinaryExpression: f == g < h << i + j * k
+              BinaryExpression: g < h << i + j * k
+                BinaryExpression: h << i + j * k
+                  BinaryExpression: i + j * k
+                    BinaryExpression: j * k
+ExpressionStatement: a ?? b ?? c;
+  LogicalExpression: a ?? b ?? c
+    LogicalExpression: a ?? b
+ExpressionStatement: a = b = c;
+  AssignmentExpression: a = b = c
+    AssignmentExpression: b = c
+ExpressionStatement: a ? b : c ? d : e;
+  ConditionalExpression: a ? b : c ? d : e
+    ConditionalExpression: c ? d : e
+ExpressionStatement: a ? (b, c) : d;
+  ConditionalExpression: a ? (b, c) : d
+    SequenceExpression: b, c
+ExpressionStatement: a, b, c;
+  SequenceExpression: a, b, c
+ExpressionStatement: a ? b : c, d;
+  SequenceExpression: a ? b : c, d
+    ConditionalExpression: a ? b : c
+ExpressionStatement: !a instanceof b;
+  BinaryExpression: !a instanceof b
+    UnaryExpression: !a
+ExpressionStatement: typeof void delete a.b;
+  UnaryExpression: typeof void delete a.b
+    UnaryExpression: void delete a.b
+      UnaryExpression: delete a.b
+        MemberExpression: a.b
+ExpressionStatement: - -a + +b;
+  BinaryExpression: - -a + +b
+    UnaryExpression: - -a
+      UnaryExpression: -a
+    UnaryExpression: +b
+ExpressionStatement: a+ ++b;
+  BinaryExpression: a+ ++b
+    UpdateExpression: ++b
+ExpressionStatement: a++ + ++b;
+  BinaryExpression: a++ + ++b
+    UpdateExpression: a++
+    UpdateExpression: ++b
+ExpressionStatement: a-- - --b;
+  BinaryExpression: a-- - --b
+    UpdateExpression: a--
+    UpdateExpression: --b
+ExpressionStatement: ~a, !!b;
+  SequenceExpression: ~a, !!b
+    UnaryExpression: ~a
+    UnaryExpression: !!b
+      UnaryExpression: !b
+ExpressionStatement: await a;
+  AwaitExpression: await a
+ExpressionStatement: a == b, a != b, a === b, a !== b;
+  SequenceExpression: a == b, a != b, a === b, a !== b
+    BinaryExpression: a == b
+    BinaryExpression: a != b
+    BinaryExpression: a === b
+    BinaryExpression: a !== b
+ExpressionStatement: a < b, a > b, a <= b, a >= b, a in b, a instanceof b;
+  SequenceExpression: a < b, a > b, a <= b, a >= b, a in b, a instanceof b
+    BinaryExpression: a < b
+    BinaryExpression: a > b
+    BinaryExpression: a <= b
+    BinaryExpression: a >= b
+    BinaryExpression: a in b
+    BinaryExpression: a instanceof b
+ExpressionStatement: a << b, a >> b, a >>> b;
+  SequenceExpression: a << b, a >> b, a >>> b
+    BinaryExpression: a << b
+    BinaryExpression: a >> b
+    BinaryExpression: a >>> b
+ExpressionStatement: a % b / c;
+  BinaryExpression: a % b / c
+    BinaryExpression: a % b
+ExpressionStatement: a += b;
+  AssignmentExpression: a += b
+ExpressionStatement: a -= b;
+  AssignmentExpression: a -= b
+ExpressionStatement: a *= b;
+  AssignmentExpression: a *= b
+ExpressionStatement: a /= b;
+  AssignmentExpression: a /= b
+ExpressionStatement: a %= b;
+  AssignmentExpression: a %= b
+ExpressionStatement: a **= b;
+  AssignmentExpression: a **= b
+ExpressionStatement: a <<= b;
+  AssignmentExpression: a <<= b
+ExpressionStatement: a >>= b;
+  AssignmentExpression: a >>= b
+ExpressionStatement: a >>>= b;
+  AssignmentExpression: a >>>= b
+ExpressionStatement: a &= b;
+  AssignmentExpression: a &= b
+ExpressionStatement: a |= b;
+  AssignmentExpression: a |= b
+ExpressionStatement: a ^= b;
+  AssignmentExpression: a ^= b
+ExpressionStatement: a &&= b;
+  AssignmentExpression: a &&= b
+ExpressionStatement: a ||= b;
+  AssignmentExpression: a ||= b
+ExpressionStatement: a ??= b;
+  AssignmentExpression: a ??= b
+ExpressionStatement: a / b / c;
+  BinaryExpression: a / b / c
+    BinaryExpression: a / b
+ExpressionStatement: a = /b/ / c;
+  AssignmentExpression: a = /b/ / c
+    BinaryExpression: /b/ / c
+      RegExp: /b/
+ExpressionStatement: (a) / b / c;
+  BinaryExpression: (a) / b / c
+    BinaryExpression: (a) / b
+ExpressionStatement: a[0] / b / c;
+  BinaryExpression: a[0] / b / c
+    BinaryExpression: a[0] / b
+      MemberExpression: a[0]
+ExpressionStatement: a++ / b / c;
+  BinaryExpression: a++ / b / c
+    BinaryExpression: a++ / b
+      UpdateExpression: a++
+ExpressionStatement: /a/g.test(b);
+  CallExpression: /a/g.test(b)
+    MemberExpression: /a/g.test
+      RegExp: /a/g
+ExpressionStatement: f(/a/, /[/]\/(b)/u);
+  CallExpression: f(/a/, /[/]\/(b)/u)
+    RegExp: /a/
+    RegExp: /[/]\/(b)/u
+BlockStatement: { }
+ExpressionStatement: /a/g;
+  RegExp: /a/g
+IfStatement: if (a) /b/.c;
+  ExpressionStatement: /b/.c;
+    MemberExpression: /b/.c
+      RegExp: /b/
+ExpressionStatement: x = { } / 1;
+  AssignmentExpression: x = { } / 1
+    BinaryExpression: { } / 1
+      ObjectExpression: { }
+ExpressionStatement: !/a/;
+  UnaryExpression: !/a/
+    RegExp: /a/
+ExpressionStatement: a?.b;
+  MemberExpression: a?.b
+ExpressionStatement: a?.5:1;
+  ConditionalExpression: a?.5:1
+ExpressionStatement: a.b.c;
+  MemberExpression: a.b.c
+    MemberExpression: a.b
+ExpressionStatement: a.b[c](d).e;
+  MemberExpression: a.b[c](d).e
+    CallExpression: a.b[c](d)
+      MemberExpression: a.b[c]
+        MemberExpression: a.b
+ExpressionStatement: a?.b?.[c]?.(d).e(f);
+  CallExpression: a?.b?.[c]?.(d).e(f)
+    MemberExpression: a?.b?.[c]?.(d).e
+      CallExpression: a?.b?.[c]?.(d)
+        MemberExpression: a?.b?.[c]
+          MemberExpression: a?.b
+ExpressionStatement: new a;
+  NewExpression: new a
+ExpressionStatement: new a.b;
+  NewExpression: new a.b
+    MemberExpression: a.b
+ExpressionStatement: new a.b(c).d;
+  MemberExpression: new a.b(c).d
+    NewExpression: new a.b(c)
+      MemberExpression: a.b
+ExpressionStatement: new new a(b)(c);
+  NewExpression: new new a(b)(c)
+    NewExpression: new a(b)
+ExpressionStatement: new (a())(b);
+  NewExpression: new (a())(b)
+    CallExpression: a()
+ExpressionStatement: new a[b]`c`;
+  NewExpression: new a[b]`c`
+    TaggedTemplateExpression: a[b]`c`
+      MemberExpression: a[b]
+      TemplateLiteral: `c`
+ExpressionStatement: a`b``c`;
+  TaggedTemplateExpression: a`b``c`
+    TaggedTemplateExpression: a`b`
+      TemplateLiteral: `b`
+    TemplateLiteral: `c`
+ExpressionStatement: a.if.class;
+  MemberExpression: a.if.class
+    MemberExpression: a.if
+ExpressionStatement: import.meta.url;
+  MemberExpression: import.meta.url
+    MetaProperty: import.meta
+ExpressionStatement: import('a').then(b);
+  CallExpression: import('a').then(b)
+    MemberExpression: import('a').then
+      ImportExpression: import('a')
+ExpressionStatement: f(...a, b, ...c,);
+  CallExpression: f(...a, b, ...c,)
+    SpreadElement: ...a
+    SpreadElement: ...c
+ExpressionStatement: ({ }).a;
+  MemberExpression: ({ }).a
+    ObjectExpression: { }

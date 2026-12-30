@@ -1,0 +1,36 @@
++STR
++DOC
++SEQ
+=VAL :one line
+=VAL :two
++lines
+=VAL :a paragraph
++
++break, and
++
++more
+=VAL :-1
+=VAL :-dash
+=VAL :?question
+=VAL ::colon
+=VAL :a:b::c
+=VAL :a#b
+=VAL :a, [b], {c}
+=VAL :say "hi", it's
+=VAL :with
+=VAL :with
++SEQ
+=VAL :not
+=VAL :a dash
+-SEQ
+=VAL :a
++- dash
++? question
++"quote
+=VAL :100%
+=VAL :☺ café
+=VAL :a	tab
+=VAL :last
+-SEQ
+-DOC
+-STR

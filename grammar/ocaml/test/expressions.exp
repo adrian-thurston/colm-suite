@@ -1,0 +1,248 @@
+let rec even n = n = 0 || odd (n - 1)
+and odd n = n <> 0 && even (n - 1)
+  expr_or: [n = 0] [||] [odd (n - 1)]
+  expr_and: [n <> 0] [&&] [even (n - 1)]
+  expr_rel: [n] [=] [0]
+  expr_rel: [n] [<>] [0]
+  expr_add: [n] [-] [1]
+  expr_add: [n] [-] [1]
+  expr_app: [odd] [(n - 1)]
+  expr_app: [even] [(n - 1)]
+let bindings =
+	let x = 1 in
+	let y = 2 and z = 3 in
+	let rec f x = g x and g x = f x in
+	let (a, b), { c; _ } = pair and _ = () in
+	let id : 'a. 'a -> 'a = fun x -> x in
+	let typed : int = 1 and coerced : t :> u = v in
+	let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x
+  let_expr: [let x = 1] [in] [let y = 2 and z = 3 in
+	let rec f x = g x and g x = f x in
+	let (a, b), { c; _ } = pair and _ = () in
+	let id : 'a. 'a -> 'a = fun x -> x in
+	let typed : int = 1 and coerced : t :> u = v in
+	let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x]
+  let_expr: [let y = 2 and z = 3] [in] [let rec f x = g x and g x = f x in
+	let (a, b), { c; _ } = pair and _ = () in
+	let id : 'a. 'a -> 'a = fun x -> x in
+	let typed : int = 1 and coerced : t :> u = v in
+	let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x]
+  let_expr: [let rec f x = g x and g x = f x] [in] [let (a, b), { c; _ } = pair and _ = () in
+	let id : 'a. 'a -> 'a = fun x -> x in
+	let typed : int = 1 and coerced : t :> u = v in
+	let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x]
+  let_expr: [let (a, b), { c; _ } = pair and _ = ()] [in] [let id : 'a. 'a -> 'a = fun x -> x in
+	let typed : int = 1 and coerced : t :> u = v in
+	let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x]
+  let_expr: [let id : 'a. 'a -> 'a = fun x -> x] [in] [let typed : int = 1 and coerced : t :> u = v in
+	let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x]
+  let_expr: [let typed : int = 1 and coerced : t :> u = v] [in] [let poly : type a b. a -> b = fun x -> x in
+	let ~l:m, n = labeled in
+	x]
+  let_expr: [let poly : type a b. a -> b = fun x -> x] [in] [let ~l:m, n = labeled in
+	x]
+  let_expr: [let ~l:m, n = labeled] [in] [x]
+  fun_expr: [fun] [x] [->] [x]
+  fun_expr: [fun] [x] [->] [x]
+  expr_app: [g] [x]
+  expr_app: [f] [x]
+  pattern_tuple: [(a, b)] [,] [{ c; _ }]
+  pattern_tuple: [a] [,] [b]
+  labeled_tuple_pattern: [~l:m] [,] [n]
+  function_type: ['a] [->] ['a]
+  function_type: [a] [->] [b]
+let binding_operators =
+	let* x = a in
+	let+ y = b and+ z = c in
+	let* w in
+	return (x + y)
+  expr_add: [x] [+] [y]
+  let_expr: [let*] [x = a] [in] [let+ y = b and+ z = c in
+	let* w in
+	return (x + y)]
+  let_expr: [let+] [y = b] [and+ z = c] [in] [let* w in
+	return (x + y)]
+  let_expr: [let*] [w] [in] [return (x + y)]
+  expr_app: [return] [(x + y)]
+let functions = [
+	(fun x -> x);
+	(fun x y : int -> x + y);
+	(fun ~a ~(b : int) ~c:(d, e) ?f ?(g = 1) ?h:(i : int = 2) ?j:k () -> a);
+	(fun (type a b) (x : a) (type c) -> x);
+	(function 0 -> a | 1 | 2 -> b | n when n < 0 -> c | _ -> .);
+	fun x -> function | A -> x | B -> x
+]
+  expr_rel: [n] [<] [0]
+  expr_add: [x] [+] [y]
+  fun_expr: [fun] [x] [->] [x]
+  fun_expr: [fun] [x y] [:] [int] [->] [x + y]
+  fun_expr: [fun] [~a ~(b : int) ~c:(d, e) ?f ?(g = 1) ?h:(i : int = 2) ?j:k ()] [->] [a]
+  fun_expr: [fun] [(type a b) (x : a) (type c)] [->] [x]
+  fun_expr: [fun] [x] [->] [function | A -> x | B -> x]
+  match_case: [0] [->] [a]
+  match_case: [1 | 2] [->] [b]
+  match_case: [n] [when] [n < 0] [->] [c]
+  match_case: [_] [->] [.]
+  match_case: [A] [->] [x]
+  match_case: [B] [->] [x]
+  pattern: [1] [|] [2]
+  pattern_tuple: [d] [,] [e]
+let matching = match x, y with
+	| Some x, None | None, Some x -> x
+	| exception Not_found -> 0
+	| effect Yield, k -> continue k ()
+	| exception (Failure s | Invalid_argument s) when s = "" -> 1
+	| _ -> assert false
+  expr_tuple: [x] [,] [y]
+  expr_rel: [s] [=] [""]
+  match_case: [Some x, None | None, Some x] [->] [x]
+  match_case: [exception Not_found] [->] [0]
+  match_case: [effect Yield, k] [->] [continue k ()]
+  match_case: [exception (Failure s | Invalid_argument s)] [when] [s = ""] [->] [1]
+  match_case: [_] [->] [assert false]
+  expr_app: [continue] [k ()]
+  expr_app: [assert] [false]
+  pattern: [Some x, None] [|] [None, Some x]
+  pattern: [Failure s] [|] [Invalid_argument s]
+  pattern_tuple: [Some x] [,] [None]
+  pattern_tuple: [None] [,] [Some x]
+  pattern_tuple: [effect] [Yield] [,] [k]
+  pattern_app: [Some] [x]
+  pattern_app: [Some] [x]
+  pattern_app: [exception] [Not_found]
+  pattern_app: [exception] [(Failure s | Invalid_argument s)]
+  pattern_app: [Failure] [s]
+  pattern_app: [Invalid_argument] [s]
+let trying = try let x = f () in x with Not_found -> 0 | Exit -> 1
+  let_expr: [let x = f ()] [in] [x]
+  match_case: [Not_found] [->] [0]
+  match_case: [Exit] [->] [1]
+  expr_app: [f] [()]
+let loops =
+	while !continue do step (); incr n done;
+	for i = 0 to n - 1 do print i done;
+	for _ = n downto 0 do () done
+  seq_expr: [while !continue do step (); incr n done] [;] [for i = 0 to n - 1 do print i done;
+	for _ = n downto 0 do () done]
+  seq_expr: [step ()] [;] [incr n]
+  seq_expr: [for i = 0 to n - 1 do print i done] [;] [for _ = n downto 0 do () done]
+  expr_add: [n] [-] [1]
+  expr_app: [step] [()]
+  expr_app: [incr] [n]
+  expr_app: [print] [i]
+  atom: [!] [continue]
+let conditionals =
+	if a then b;
+	if a then (b; c) else begin d; e end;
+	if a then b else if c then d else e
+  seq_expr: [if a then b] [;] [if a then (b; c) else begin d; e end;
+	if a then b else if c then d else e]
+  seq_expr: [if a then (b; c) else begin d; e end] [;] [if a then b else if c then d else e]
+  seq_expr: [b] [;] [c]
+  seq_expr: [d] [;] [e]
+  if_expr: [if] [a] [then] [b]
+  if_expr: [if] [a] [then] [(b; c)] [else] [begin d; e end]
+  if_expr: [if] [a] [then] [b] [else] [if c then d else e]
+  if_expr: [if] [c] [then] [d] [else] [e]
+let records = [
+	{ a = 1; b = 2 }; { a; b; }; { r with a = 1; M.b; };
+	{ a : int = 1; b : int }; { M.a = 1, 2; b = fun x -> x };
+	{ (f x) with a = 1 }; { a.b with c }
+]
+  expr_tuple: [1] [,] [2]
+  fun_expr: [fun] [x] [->] [x]
+  expr_app: [f] [x]
+  dot_expr: [a] [.b]
+let collections = [], [a], [a; b;], [| |], [|a; b|], [a, b; c], [(a; b)]
+  seq_expr: [a] [;] [b]
+  expr_tuple: [[]] [,] [[a], [a; b;], [| |], [|a; b|], [a, b; c], [(a; b)]]
+  expr_tuple: [a] [,] [b]
+let units = (), begin end, (a), begin a end, (a : t), (a :> t), (a : t :> u)
+  expr_tuple: [()] [,] [begin end, (a), begin a end, (a : t), (a :> t), (a : t :> u)]
+let tuples = ~a, b, ~(c : int), ~d:e, ~f:(g h)
+  labeled_tuple: [~a] [,] [b, ~(c : int), ~d:e, ~f:(g h)]
+  expr_app: [g] [h]
+let labels = f ~a ~b:c ~(d : int) ?e ?f:g ~h:(i j) ~k:l.m ~n:!o
+  expr_app: [f] [~a ~b:c ~(d : int) ?e ?f:g ~h:(i j) ~k:l.m ~n:!o]
+  expr_app: [i] [j]
+  dot_expr: [l] [.m]
+  atom: [!] [o]
+let objects =
+	new c, new M.c x, object method m = 1 end, {< >}, {< x = 1; y >}, o#m x
+  expr_tuple: [new c] [,] [new M.c x, object method m = 1 end, {< >}, {< x = 1; y >}, o#m x]
+  expr_app: [new M.c] [x]
+  expr_app: [o#m] [x]
+  simple_expr: [o] [#] [m]
+  class_field: [method] [m = 1]
+let local =
+	let open M in
+	let open! M.N in
+	let open struct let x = 1 end in
+	let module N = F (X) in
+	let module N (X : S) : T = struct end in
+	let module _ = N in
+	let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)
+  expr_tuple: [M.(x + y)] [,] [M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  expr_add: [x] [+] [y]
+  let_expr: [let] [open] [M] [in] [let open! M.N in
+	let open struct let x = 1 end in
+	let module N = F (X) in
+	let module N (X : S) : T = struct end in
+	let module _ = N in
+	let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  let_expr: [let] [open!] [M.N] [in] [let open struct let x = 1 end in
+	let module N = F (X) in
+	let module N (X : S) : T = struct end in
+	let module _ = N in
+	let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  let_expr: [let] [open] [struct let x = 1 end] [in] [let module N = F (X) in
+	let module N (X : S) : T = struct end in
+	let module _ = N in
+	let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  let_expr: [let] [module] [N] [= F (X)] [in] [let module N (X : S) : T = struct end in
+	let module _ = N in
+	let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  let_expr: [let] [module] [N] [(X : S) : T = struct end] [in] [let module _ = N in
+	let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  let_expr: [let] [module] [_] [= N] [in] [let exception E of int * string in
+	M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  let_expr: [let] [exception] [E of int * string] [in] [M.(x + y), M.[x; y], M.[|x|], M.{x; y}, M.{<x>}, M.N.(), M.[], M.(+)]
+  constr_decl: [E] [of int * string]
+  module_app: [F] [(X)]
+let x = 1
+let first_class = (module M), (module M : S), (module F (X) : S with type t = u)
+  expr_tuple: [(module M)] [,] [(module M : S), (module F (X) : S with type t = u)]
+  module_app: [F] [(X)]
+  module_type_with: [S] [with] [type t = u]
+  with_constraint: [type] [t] [=] [u]
+let unreachable = function _ -> .
+  match_case: [_] [->] [.]
+let () = print_endline "a"; print_endline "b"
+  seq_expr: [print_endline "a"] [;] [print_endline "b"]
+  expr_app: [print_endline] ["a"]
+  expr_app: [print_endline] ["b"]
+let _ = ignore 1
+  expr_app: [ignore] [1]
+print_string "an expression"
+  expr_app: [print_string] ["an expression"]
+let x = 1
+x; y
+  seq_expr: [x] [;] [y]

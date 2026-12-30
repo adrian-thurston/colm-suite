@@ -1,0 +1,16 @@
++STR
++DOC ---
+=VAL |
++no indentation: here
++- or here
+-DOC
++DOC ---
+=VAL >-
++folded
++text
+-DOC ...
++DOC
+=VAL |
++bare
+-DOC
+-STR

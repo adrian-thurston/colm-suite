@@ -1,0 +1,3 @@
+size = 80;
+list = [ 1, {"old": null, "b": {"old" : [2]}} ];
+none = {};

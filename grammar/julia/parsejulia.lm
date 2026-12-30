@@ -1,0 +1,21 @@
+#
+# Parse the Julia program on stdin and print it back. With an argument of tree,
+# print its parse tree instead, as XML.
+#
+
+include 'julia.lm'
+
+Julia: julia = new julia()
+
+parse Program: julia::program( Julia )[ stdin ]
+
+if ! Program {
+	send stderr
+		"parse error: [error]
+	exit( 1 )
+}
+
+if ( argv->length > 0 && argv->head == "tree" )
+	print( xml( Program ), "\n" )
+else
+	print( Program )

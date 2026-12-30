@@ -1,0 +1,21 @@
+%YAML 1.2
+---
+american:
+  - Boston Red Sox
+  - Detroit Tigers
+invoice: 34843
+date   : 2001-01-23
+bill-to: &id001
+    given  : Chris
+    address:
+        lines: |
+            458 Walkman Dr.
+            Suite #292
+ship-to: *id001
+? [ New York, Atlanta ]
+: [ 2001-07-02, 2001-08-12 ]
+comments:
+    Late afternoon is best.
+    Backup contact is Nancy
+    Billsmer @ 338-4338.
+...

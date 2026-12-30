@@ -1,0 +1,89 @@
+# The compiler scans the text of patterns and constructors itself, with its
+# own table driven scanner. With several byte ranges from 0x80 up in a token
+# its searches land on keys above 0x7f, which must compare as greater than the
+# ASCII ones. Each text is parsed from the input, constructed and matched, and
+# must be the same tokens every time: a keyword must not be read as an id.
+lex
+	literal `stop
+	literal `été
+	token id /( [a-z] | 0xC3 0x80 .. 0xBF | 0xD0 0x80 .. 0xBF )+/
+	ignore /space+/
+end
+
+def cmd
+	[`stop id] :Stop
+|	[`été id]  :Ete
+|	[id id]    :Other
+
+def start
+	[cmd*]
+
+str form( C: cmd )
+{
+	switch C
+		case Stop
+			return "Stop"
+		case Ete
+			return "Ete"
+		case Other
+			return "Other"
+	return "none"
+}
+
+str pattern( C: cmd )
+{
+	if match C "stop it"
+		return "stop it"
+	if match C "stop дом"
+		return "stop дом"
+	if match C "été it"
+		return "été it"
+	if match C "été дом"
+		return "été дом"
+	if match C "stopé it"
+		return "stopé it"
+	if match C "é it"
+		return "é it"
+	return "none"
+}
+
+void show( How: str, C: cmd )
+{
+	print( How, ": ", ^C, ": ", form( C ), ", matches ", pattern( C ), "\n" )
+}
+
+parse S: start[ stdin ]
+if ( !S ) {
+	print( "fail: ", error, "\n" )
+}
+else {
+	for C: cmd in S
+		show( "parse", C )
+}
+
+show( "cons ", cons cmd "stop it" )
+show( "cons ", cons cmd "stop дом" )
+show( "cons ", cons cmd "été it" )
+show( "cons ", cons cmd "été дом" )
+show( "cons ", cons cmd "stopé it" )
+show( "cons ", cons cmd "é it" )
+##### IN #####
+stop it
+stop дом
+été it
+été дом
+stopé it
+é it
+##### EXP #####
+parse: stop it: Stop, matches stop it
+parse: stop дом: Stop, matches stop дом
+parse: été it: Ete, matches été it
+parse: été дом: Ete, matches été дом
+parse: stopé it: Other, matches stopé it
+parse: é it: Other, matches é it
+cons : stop it: Stop, matches stop it
+cons : stop дом: Stop, matches stop дом
+cons : été it: Ete, matches été it
+cons : été дом: Ete, matches été дом
+cons : stopé it: Other, matches stopé it
+cons : é it: Other, matches é it

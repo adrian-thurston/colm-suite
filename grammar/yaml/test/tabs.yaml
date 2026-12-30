@@ -1,0 +1,12 @@
+a:	b
+c: 	d	# comment
+e:
+  -	f
+  - "g"	
+	
+  - [	h	,
+    	i]
+	# comment
+j:
+  - k
+   	l

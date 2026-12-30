@@ -1,0 +1,12 @@
++STR
++DOC
++MAP {}
+=VAL :a
++SEQ []
+=VAL :b
+-SEQ
+=VAL "c"
+=VAL :d
+-MAP
+-DOC
+-STR

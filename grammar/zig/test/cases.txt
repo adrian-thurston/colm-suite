@@ -1,0 +1,403 @@
+=== accept: an empty file
+=== accept: only comments
+// a
+//
+//// b
+=== reject: a doc comment with nothing after it
+/// a
+=== reject: a doc comment before a test
+/// a
+test {}
+=== reject: a doc comment before a comptime block
+/// a
+comptime {}
+=== reject: a container doc comment after a declaration
+const a = 1;
+//! b
+=== reject: a doc comment in a statement
+fn f() void {
+    /// a
+b();
+}
+=== accept: declarations, then fields, then declarations
+const a = 1;
+b: u8,
+c: u8,
+const d = 1;
+=== reject: a declaration between fields
+a: u8,
+const b = 1;
+c: u8,
+=== reject: a field with no comma before a declaration
+a: u8
+const b = 1;
+=== accept: a last field with no comma
+a: u8
+=== reject: a field with a semicolon
+a: u8;
+=== reject: two fields with no comma between them
+a: u8
+b: u8
+=== reject: a pub field
+pub a: u8,
+=== reject: a pub test
+pub test {}
+=== reject: a pub comptime block
+pub comptime {}
+=== accept: a tuple of a function pointer
+*const fn () void
+=== reject: a function type as a field with no name
+fn () void
+=== reject: a labeled block as a field
+a: {}
+=== reject: a labeled block as a comptime field
+comptime a: {}
+=== accept: a loop as the type of a field
+a: for (b) |c| c else d
+=== reject: a struct with no braces
+const a = struct;
+=== reject: a struct with a tag
+const a = struct(enum) {};
+=== reject: an extern test
+extern test {}
+=== reject: export and extern
+export extern fn f() void;
+=== reject: usingnamespace, which Zig no longer has
+usingnamespace a;
+=== reject: a declaration with no semicolon
+const a = 1
+=== reject: an unclosed brace
+const a = struct {
+=== reject: a brace too many
+const a = 1; }
+=== reject: two union tags
+const a = union(enum, u8) {};
+=== reject: an enum with an enum tag
+const a = enum(enum) {};
+=== reject: a function without a return type
+fn f() {}
+=== reject: a function without a body or a semicolon
+fn f() void
+=== reject: an extern function with a body
+extern fn f() void {}
+=== reject: parameters with no comma between them
+fn f(a: u8 b: u8) void {}
+=== reject: a parameter after the dots
+fn f(..., a: u8) void {}
+=== reject: a labeled block as the type of a parameter
+fn f(a: {}) void {}
+=== reject: a labeled block as the type of a comptime parameter
+fn f(comptime a: {}) void {}
+=== accept: a labeled block after the name of a parameter
+fn f(a: b: {}) void {}
+=== accept: a loop as the type of a parameter
+fn f(a: for (b) |c| c else d) void {}
+=== reject: attributes in the wrong order
+fn f() callconv(.c) align(4) void {}
+=== reject: threadlocal before extern
+threadlocal extern var a: u8;
+=== reject: a function in a function
+fn f() void {
+    fn g() void {}
+}
+=== reject: a statement with no semicolon
+fn f() void {
+    a()
+}
+=== reject: an empty statement
+fn f() void {
+    ;
+}
+=== reject: a semicolon after a block
+fn f() void {
+    {};
+}
+=== reject: a semicolon after a labeled block
+fn f() void {
+    a: {};
+}
+=== reject: a semicolon after an if with a block
+fn f() void {
+    if (a) {};
+}
+=== reject: a semicolon after an else with a block
+fn f() void {
+    if (a) {} else {};
+}
+=== reject: a semicolon after a loop with a block
+fn f() void {
+    while (a) {};
+}
+=== reject: a semicolon after a for with a block
+fn f() void {
+    for (a) |b| {};
+}
+=== reject: a semicolon after a switch
+fn f() void {
+    switch (a) {};
+}
+=== reject: a semicolon after a comptime block
+fn f() void {
+    comptime {};
+}
+=== reject: a semicolon after a defer with a block
+fn f() void {
+    defer {};
+}
+=== accept: a semicolon after a comptime if
+fn f() void {
+    comptime if (a) {} else {};
+}
+=== accept: a semicolon after an expression in parentheses
+fn f() void {
+    ({});
+}
+=== reject: an if with a block in a sum
+fn f() void {
+    if (a) {} + 1;
+}
+=== reject: a switch in a sum
+fn f() void {
+    switch (a) {} + 1;
+}
+=== accept: a switch, then a call of an enum literal
+fn f() void {
+    switch (a) {}.b();
+}
+=== reject: a semicolon after a nosuspend block
+fn f() void {
+    nosuspend {};
+}
+=== accept: a semicolon after a comptime block in a defer
+fn f() void {
+    defer comptime {};
+}
+=== reject: a destructuring that starts with a switch
+fn f() void {
+    switch (a) {}, const b = c;
+}
+=== reject: a semicolon before an else
+fn f() void {
+    if (a) b(); else c();
+}
+=== reject: an if with no parentheses
+fn f() void {
+    if a {}
+}
+=== reject: a capture with no name
+fn f() void {
+    if (a) || {}
+}
+=== reject: a for with no capture
+fn f() void {
+    for (a) {}
+}
+=== reject: a for with no operand
+fn f() void {
+    for () |a| {}
+}
+=== reject: a while with a continue but no parentheses
+fn f() void {
+    while (a) : b += 1 {}
+}
+=== reject: a defer in an else
+fn f() void {
+    if (a) {} else defer b();
+}
+=== reject: a declaration in an else
+fn f() void {
+    if (a) {} else const b = 1;
+}
+=== reject: a label on an if
+fn f() void {
+    a: if (b) {}
+}
+=== reject: a label on a statement
+fn f() void {
+    a: b();
+}
+=== reject: an assignment in an assignment
+fn f() void {
+    a = b = c;
+}
+=== reject: an assignment in an expression
+fn f() void {
+    a((b = c));
+}
+=== reject: ++
+fn f() void {
+    a++;
+}
+=== reject: ++=
+fn f() void {
+    a ++= b;
+}
+=== reject: a variable with no value in a function
+fn f() void {
+    var a: u8;
+}
+=== reject: a destructuring with an operator
+fn f() void {
+    a, b += c;
+}
+=== reject: a pointer for the index of a prong
+fn f() void {
+    switch (a) { b => |c, *d| {} }
+}
+=== reject: prongs with no comma between them
+fn f() void {
+    switch (a) { b => {} c => {} }
+}
+=== reject: a prong with no value
+fn f() void {
+    switch (a) { b => }
+}
+=== reject: a prong with a return and no comma
+fn f() void {
+    switch (a) { b => return c => {} }
+}
+=== reject: a catch with a pointer capture
+fn f() void {
+    a catch |*b| c;
+}
+=== reject: a comparison of a comparison
+const a = b == c == d;
+=== reject: a range of comparisons
+const a = b < c < d;
+=== reject: &&, which is two & with no space around
+const a = b && ;
+=== reject: ||, on its own
+const a = || b;
+=== reject: a prefix +
+const a = +b;
+=== reject: a prefix *%
+const a = *%b;
+=== accept: try before a unary minus
+const a = try -b;
+=== reject: an operator with nothing after it
+const a = b +;
+=== reject: a call with no comma between arguments
+const a = b(c d);
+=== reject: an index with nothing in it
+const a = b[];
+=== reject: a slice with three dots
+const a = b[c...d];
+=== reject: a slice with no start
+const a = b[..c];
+=== reject: an initializer with a field after it
+const a = b{}.c;
+=== reject: an initializer with fields and elements
+const a = .{ .b = 1, 2 };
+=== reject: an assignment in an initializer
+const a = .{ b = c };
+=== reject: an if with a declaration for a value
+const a = if (b) const c = 1;
+=== reject: an else with nothing after it
+const a = if (b) c else;
+=== reject: a builtin with no arguments
+const a = @This;
+=== reject: a field that is a keyword
+const a = b.fn;
+=== accept: a field that is a quoted keyword
+const a = b.@"fn";
+=== accept: a .? in two parts
+const a = b. ?;
+=== reject: a .* in two parts
+const a = b. *;
+=== reject: an error with no name
+const a = error;
+=== reject: an async call, which Zig no longer has
+const a = async b();
+=== reject: a break with a number for a label
+const a = break :1;
+=== reject: a pointer to nothing
+const a: * = b;
+=== reject: a pointer length that is a number
+const a: [*1]u8 = b;
+=== reject: a C pointer that is not c
+const a: [*d]u8 = b;
+=== reject: a C pointer with a sentinel
+const a: [*c:0]u8 = b;
+=== reject: a const array
+const a: [3]const u8 = b;
+=== reject: an array length with a pointer in it
+const a: [*b.c]u8 = d;
+=== reject: an operator in a type
+const a: b + c = d;
+=== accept: a merged error set in parentheses
+const a: (b || c)!d = e;
+=== reject: a pointer alignment with one bit offset
+const a: *align(1:2) u8 = b;
+=== reject: two types
+const a: u8 u8 = b;
+=== reject: assembly with a number for a name
+const a = asm ("" : [1] "=r" (b));
+=== reject: assembly with an output but no constraint
+const a = asm ("" : [b] (c));
+=== reject: assembly with a type for an input
+const a = asm ("" :: [b] "r" (-> c));
+=== reject: assembly with five sections
+const a = asm ("" :::: "");
+=== reject: a number with a leading zero
+const a = 01;
+=== reject: a number with two underscores
+const a = 1__0;
+=== reject: a number that ends in an underscore
+const a = 1_;
+=== reject: a number with a letter in it
+const a = 1a;
+=== reject: an upper case base
+const a = 0XFF;
+=== reject: a base with no digits
+const a = 0x;
+=== reject: a base with an underscore
+const a = 0x_f;
+=== reject: a binary number with a 2
+const a = 0b12;
+=== reject: an octal number with an 8
+const a = 0o8;
+=== reject: a binary number with a point
+const a = 0b1.1;
+=== reject: a number that ends in a point
+const a = 1.;
+=== reject: a number that starts with a point
+const a = .5;
+=== reject: a number with two points
+const a = 1.2.3;
+=== reject: an exponent with no digits
+const a = 1e;
+=== reject: an exponent with only a sign
+const a = 1e+;
+=== reject: a hexadecimal exponent with a letter
+const a = 0x1pf;
+=== reject: an underscore before a point
+const a = 1_.5;
+=== reject: an underscore before an exponent
+const a = 1_e5;
+=== reject: a string with a line break
+const a = "b
+c";
+=== reject: an unclosed string
+const a = "b;
+=== reject: an escape that Zig does not have
+const a = "\q";
+=== reject: a hexadecimal escape with one digit
+const a = "\x4";
+=== reject: a Unicode escape with no digits
+const a = "\u{}";
+=== reject: a Unicode escape with no braces
+const a = "\u0041";
+=== reject: an empty character
+const a = '';
+=== reject: two characters
+const a = 'bc';
+=== reject: a block comment
+/* a */
+=== reject: a quoted name with no closing quote
+const @"a = 1;
+=== reject: a character Zig does not use
+const a = $b;
+=== reject: a name that is not ASCII
+const é = 1;
+=== reject: a word that is a keyword
+const align = 1;

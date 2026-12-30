@@ -1,0 +1,43 @@
+literal: |
+  one
+    more
+  # not a comment
+
+  last
+folded: >
+  one
+  line
+
+  two
+strip: |-
+  text
+
+keep: |+
+  text
+
+empty: |
+leading: |
+
+  after a blank line
+indicator: |2
+    two more
+  text
+both orders: |1-
+  one more
+other order: |-1
+  one more
+comment: | # a comment
+  text
+in a sequence:
+- |
+ one
+- >
+  two
+tab: |
+  	tab
+document: |
+  ---x
+  key: value
+# This is a comment, after the scalar.
+end: |
+  no line break

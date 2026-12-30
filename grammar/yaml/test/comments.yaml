@@ -1,0 +1,15 @@
+# At the top.
+a: # After a key.
+  # Before a value.
+  b # After a scalar.
+# Less indented.
+c:
+    # More indented.
+  - d # After an entry.
+
+  # After a blank line.
+  - "e" # After a quoted scalar.
+  - [f, # In a flow collection.
+     g] # After one.
+  - h#i
+    # The end.

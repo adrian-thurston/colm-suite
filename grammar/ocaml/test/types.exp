@@ -1,0 +1,151 @@
+type t
+type 'a t
+type +'a t and -'b t and (+'a, -'b) t and +!'a t and !-'a t and _ t
+type t = int
+type t = private int
+type t = int list
+  atomic_type: [int] [list]
+type t = (int, string) Hashtbl.t option
+  atomic_type: [(int, string) Hashtbl.t] [option]
+  atomic_type: [(int, string)] [Hashtbl.t]
+type t = M.t * M.N.t * F(X).t
+  tuple_type: [M.t] [*] [M.N.t * F(X).t]
+type t = a -> b -> c
+  function_type: [a] [->] [b -> c]
+  function_type: [b] [->] [c]
+type t = (a -> b) -> c * d -> (e * f) * g
+  function_type: [(a -> b)] [->] [c * d -> (e * f) * g]
+  function_type: [a] [->] [b]
+  function_type: [c * d] [->] [(e * f) * g]
+  tuple_type: [c] [*] [d]
+  tuple_type: [(e * f)] [*] [g]
+  tuple_type: [e] [*] [f]
+  atomic_type: [(] [a -> b] [)]
+  atomic_type: [(] [e * f] [)]
+type t = x:a -> ?y:b -> (z:c -> d) -> e
+  function_type: [x:a] [->] [?y:b -> (z:c -> d) -> e]
+  function_type: [?y:b] [->] [(z:c -> d) -> e]
+  function_type: [(z:c -> d)] [->] [e]
+  function_type: [z:c] [->] [d]
+  atomic_type: [(] [z:c -> d] [)]
+type t = x:a * b * y:c -> d
+  function_type: [x:a * b * y:c] [->] [d]
+  tuple_type: [x] [:] [a] [*] [b * y:c]
+type t = (a * b) list * (c -> d) list
+  function_type: [c] [->] [d]
+  tuple_type: [(a * b) list] [*] [(c -> d) list]
+  tuple_type: [a] [*] [b]
+  atomic_type: [(a * b)] [list]
+  atomic_type: [(] [a * b] [)]
+  atomic_type: [(c -> d)] [list]
+  atomic_type: [(] [c -> d] [)]
+type t = 'a as 'b
+  alias_type: ['a] [as] ['b]
+type t = a -> 'b list as 'b
+  alias_type: [a -> 'b list] [as] ['b]
+  function_type: [a] [->] ['b list]
+  atomic_type: ['b] [list]
+type t = < > * < x : int > * < x : int; y : 'a. 'a -> 'a; > * < x : int; .. >
+  function_type: ['a] [->] ['a]
+  tuple_type: [< >] [*] [< x : int > * < x : int; y : 'a. 'a -> 'a; > * < x : int; .. >]
+type t = #c * #M.c * int #c * (int, string) #c
+  tuple_type: [#c] [*] [#M.c * int #c * (int, string) #c]
+  atomic_type: [#] [c]
+  atomic_type: [#] [M.c]
+  atomic_type: [int] [#] [c]
+  atomic_type: [(int, string)] [#] [c]
+type t = [ `A ] * [ | `A | `B of int ] * [ t | `C ] * [> ] * [> `A ] * [< `A ]
+  tuple_type: [[ `A ]] [*] [[ | `A | `B of int ] * [ t | `C ] * [> ] * [> `A ] * [< `A ]]
+type t = [< `A | `B of int & string | `C of & int > `A `B ]
+type t = (module S) * (module S with type t = int and type u = v)
+  tuple_type: [(module S)] [*] [(module S with type t = int and type u = v)]
+  atomic_type: [(] [module] [S] [)]
+  atomic_type: [(] [module] [S with type t = int and type u = v] [)]
+  module_type_with: [S] [with] [type t = int and type u = v]
+  with_constraint: [type] [t] [=] [int]
+  with_constraint: [type] [u] [=] [v]
+type t = M.(int * u) list
+  tuple_type: [int] [*] [u]
+  atomic_type: [M.(int * u)] [list]
+  atomic_type: [M] [.] [(] [int * u] [)]
+type t = [%ext] * (int [@a]) * int [@a]
+  core_type: [[%ext] * (int [@a]) * int] [[@a]]
+  core_type: [int] [[@a]]
+  tuple_type: [[%ext]] [*] [(int [@a]) * int]
+  atomic_type: [(] [int [@a]] [)]
+type t = A
+type t = | A | B of int | C of int * string | D of (int * string)
+  tuple_type: [int] [*] [string]
+  atomic_type: [(] [int * string] [)]
+  constr_decl: [B] [of int]
+  constr_decl: [C] [of int * string]
+  constr_decl: [D] [of (int * string)]
+type t = A of { x : int; mutable y : string; z : 'a. 'a -> 'a } | B
+  function_type: ['a] [->] ['a]
+  constr_decl: [A] [of { x : int; mutable y : string; z : 'a. 'a -> 'a }]
+  field_decl: [x] [:] [int]
+  field_decl: [mutable] [y] [:] [string]
+  field_decl: [z] [:] ['a. 'a -> 'a]
+type _ t = A : int t | B : int -> int t | C : 'a * 'b -> ('a * 'b) t
+  tuple_type: ['a] [*] ['b]
+  atomic_type: [int] [t]
+  atomic_type: [int] [t]
+  atomic_type: [('a * 'b)] [t]
+  atomic_type: [(] ['a * 'b] [)]
+  constr_decl: [A] [: int t]
+  constr_decl: [B] [: int -> int t]
+  constr_decl: [C] [: 'a * 'b -> ('a * 'b) t]
+type t = D : 'a. 'a -> t | E : 'a 'b. { x : 'a; y : 'b } -> t
+  constr_decl: [D] [: 'a. 'a -> t]
+  constr_decl: [E] [: 'a 'b. { x : 'a; y : 'b } -> t]
+  field_decl: [x] [:] ['a]
+  field_decl: [y] [:] ['b]
+type t = [] | (::) of int * t | () | true | false
+  constr_decl: [(::)] [of int * t]
+type t = M.t = A | B
+type t = M.t = private { x : int }
+  field_decl: [x] [:] [int]
+type t = private A | B
+type t = ..
+type t = private ..
+type t += A | B of int | C = M.C | D : int -> t
+  constr_decl: [B] [of int]
+  constr_decl: [D] [: int -> t]
+type 'a M.t += private A
+type t = { x : int }
+  field_decl: [x] [:] [int]
+type t = { x : int; mutable y : int -> int; z : int [@a]; }
+  function_type: [int] [->] [int]
+  field_decl: [x] [:] [int]
+  field_decl: [mutable] [y] [:] [int -> int]
+  field_decl: [z] [:] [int] [[@a]]
+type t = int constraint 'a = int constraint 'b = 'a list
+  atomic_type: ['a] [list]
+type t = A of t [@a] | B [@b] [@@c]
+  constr_decl: [A] [of t] [[@a]]
+  constr_decl: [B] [[@b]]
+type t = { a : u } and u = B of t and v = int
+  constr_decl: [B] [of t]
+  field_decl: [a] [:] [u]
+type nonrec t = t
+exception E
+exception E of int * string
+  constr_decl: [E] [of int * string]
+exception E of { x : int }
+  constr_decl: [E] [of { x : int }]
+  field_decl: [x] [:] [int]
+exception E = M.E
+exception E : int -> exn
+  constr_decl: [E] [: int -> exn]
+external f : int -> int = "f"
+  function_type: [int] [->] [int]
+external f : int -> int = "f_byte" "f" [@@noalloc]
+  function_type: [int] [->] [int]
+external ( + ) : int -> int -> int = "%addint"
+  function_type: [int] [->] [int -> int]
+  function_type: [int] [->] [int]
+let f : 'a 'b. 'a -> 'b -> 'a = g
+  function_type: ['a] [->] ['b -> 'a]
+  function_type: ['b] [->] ['a]
+let f (x : int) (y : [> `A ]) : int -> int = g
+  function_type: [int] [->] [int]

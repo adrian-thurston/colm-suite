@@ -1,0 +1,232 @@
+#
+# Reads a YAML stream, and prints the structure that the parser finds in it, in
+# the notation of the YAML test suite's events, one to a line:
+#
+#   +STR -STR      the stream
+#   +DOC -DOC      a document, with its `---` and `...` if it has them
+#   +SEQ -SEQ      a sequence, with [] if it is a flow sequence
+#   +MAP -MAP      a mapping, with {} if it is a flow mapping
+#   =VAL           a scalar, or a node left out
+#   =ALI           an alias
+#   %              a directive, as it is written, before its document
+#
+# A node's properties come after the event's name, as they are written. A
+# scalar's text is as written too, after a character for its kind: `:` for a
+# plain scalar, `'` or `"`, or a block scalar's `|` or `>` with its indicators.
+# Each line of the text after the first is on a line of its own, after a `+`,
+# and so is every line of a block scalar, without its indentation.
+#
+# With the argument `-p`, it prints the tree instead, which is the input again.
+#
+
+include 'yaml.lm'
+
+void show_lines( Text: str )
+{
+	parse Lines: quoted::lines[ Text ]
+	print( $Lines.text, "\n" )
+	for L: quoted::line in Lines {
+		print( "+" )
+		if ( L.text )
+			print( $L.text )
+		print( "\n" )
+	}
+}
+
+void show_empty()
+{
+	print( "=VAL :\n" )
+}
+
+void show_event( Name: str, Properties: yaml::properties )
+{
+	print( Name )
+	if ( Properties ) {
+		if ( Properties.anchor )
+			print( " ", $Properties.anchor )
+		if ( Properties.tag )
+			print( " <", $Properties.tag, ">" )
+	}
+}
+
+void show_block_scalar( Scalar: yaml::block_scalar )
+{
+	print( " ", $Scalar.block_scalar_begin, "\n" )
+	if ( Scalar.block_header ) {
+		for L: yaml::block_line in Scalar.Lines {
+			# A blank line before the first that isn't has only indentation.
+			print( "+" )
+			parse Line: quoted::lines[ "+" $L ]
+			if ( L.Indent >= 0 )
+				print( suffix( $Line.text, L.Indent + 1 ) )
+			print( "\n" )
+		}
+	}
+}
+
+void show_value( Value: yaml::value )
+{
+	if ( Value.node )
+		show_node( Value.node )
+	else
+		show_empty()
+}
+
+void show_block_pair( Pair: yaml::block_pair )
+{
+	if ( Pair.Key )
+		show_node( Pair.Key )
+	else
+		show_empty()
+
+	if ( Pair.value )
+		show_value( Pair.value )
+	else
+		show_empty()
+}
+
+void show_flow_pair( Pair: yaml::flow_pair )
+{
+	if ( Pair.Key )
+		show_node( Pair.Key )
+	else
+		show_empty()
+
+	if ( Pair.value )
+		show_value( Pair.value )
+	else
+		show_empty()
+}
+
+# InMapping is true for the entries of a mapping, where a node is a key that has
+# no value.
+void show_flow_entries( Entries: yaml::flow_entries, InMapping: bool )
+{
+	if ( Entries.Before )
+		show_flow_entries( Entries.Before, InMapping )
+
+	Entry: yaml::flow_entry = Entries.flow_entry
+	if ( Entry.node ) {
+		show_node( Entry.node )
+		if ( InMapping )
+			show_empty()
+	}
+	elsif ( InMapping )
+		show_flow_pair( Entry.flow_pair )
+	else {
+		print( "+MAP {}\n" )
+		show_flow_pair( Entry.flow_pair )
+		print( "-MAP\n" )
+	}
+}
+
+void show_node( Node: yaml::node )
+{
+	if ( Node.alias_ref ) {
+		print( "=ALI ", $Node.alias_ref, "\n" )
+		return nil
+	}
+
+	if ( ! Node.content ) {
+		show_event( "=VAL", Node.properties )
+		print( " :\n" )
+		return nil
+	}
+
+	Content: yaml::content = Node.content
+	switch Content
+	case Plain {
+		show_event( "=VAL", Node.properties )
+		print( " :" )
+		if ( $Content.plain.Next == "" && $Content.plain.FlowNext == "" )
+			print( $Content.plain, "\n" )
+		else
+			show_lines( $Content.plain )
+	}
+	case Double {
+		show_event( "=VAL", Node.properties )
+		print( " " )
+		show_lines( $Content.double_quoted )
+	}
+	case Single {
+		show_event( "=VAL", Node.properties )
+		print( " " )
+		show_lines( $Content.single_quoted )
+	}
+	case Scalar {
+		show_event( "=VAL", Node.properties )
+		show_block_scalar( Content.block_scalar )
+	}
+	case BlockSeq {
+		show_event( "+SEQ", Node.properties )
+		print( "\n" )
+		for E: yaml::block_entry in repeat( Content.block_sequence.Entries ) {
+			if ( E.node )
+				show_node( E.node )
+			else
+				show_empty()
+		}
+		print( "-SEQ\n" )
+	}
+	case BlockMap {
+		show_event( "+MAP", Node.properties )
+		print( "\n" )
+		for P: yaml::block_pair in repeat( Content.block_mapping.Pairs )
+			show_block_pair( P )
+		print( "-MAP\n" )
+	}
+	case FlowSeq {
+		show_event( '+SEQ []', Node.properties )
+		print( "\n" )
+		if ( Content.flow_sequence.flow_entries )
+			show_flow_entries( Content.flow_sequence.flow_entries, false )
+		print( "-SEQ\n" )
+	}
+	case FlowMap {
+		show_event( "+MAP {}", Node.properties )
+		print( "\n" )
+		if ( Content.flow_mapping.flow_entries )
+			show_flow_entries( Content.flow_mapping.flow_entries, true )
+		print( "-MAP\n" )
+	}
+}
+
+void show_document( Document: yaml::document )
+{
+	if ( Document.Directives ) {
+		for D: yaml::directive in Document.Directives
+			print( $D, "\n" )
+	}
+
+	print( "+DOC" )
+	if ( Document.document_start )
+		print( " ---" )
+	print( "\n" )
+
+	if ( Document.node )
+		show_node( Document.node )
+	else
+		show_empty()
+
+	print( "-DOC" )
+	if ( $Document.Ends != "" )
+		print( " ..." )
+	print( "\n" )
+}
+
+Yaml: yaml = new_yaml()
+parse Stream: yaml::start( Yaml )[ stdin ]
+
+if ( ! Stream ) {
+	prints( stderr, error, "\n" )
+	exit( 1 )
+}
+
+if ( argv->length > 0 && argv->head == "-p" )
+	print( Stream )
+else {
+	print( "+STR\n" )
+	for D: yaml::document in repeat( Stream.Documents )
+		show_document( D )
+	print( "-STR\n" )
+}

@@ -341,7 +341,10 @@ extern "C" void internalFsmExecute( struct pda_run *pdaRun, struct input_impl *i
 	unsigned int _trans;
 	const long *_acts;
 	unsigned int _nacts;
-	const char *_keys;
+
+	/* The keys are sorted as 0..255. The table holds them as char, so they must
+	 * be read as unsigned for the searches to compare them in that order. */
+	const unsigned char *_keys;
 		
 	pdaRun->start = pdaRun->p;
 
@@ -361,14 +364,15 @@ _loop_head:
 	while ( _nacts-- > 0 )
 		execAction( pdaRun, pdaRun->fsm_tables->action_switch[*_acts++] );
 
-	_keys = pdaRun->fsm_tables->trans_keys + pdaRun->fsm_tables->key_offsets[pdaRun->fsm_cs];
+	_keys = (const unsigned char*)pdaRun->fsm_tables->trans_keys +
+			pdaRun->fsm_tables->key_offsets[pdaRun->fsm_cs];
 	_trans = pdaRun->fsm_tables->index_offsets[pdaRun->fsm_cs];
 
 	_klen = pdaRun->fsm_tables->single_lengths[pdaRun->fsm_cs];
 	if ( _klen > 0 ) {
-		const char *_lower = _keys;
-		const char *_mid;
-		const char *_upper = _keys + _klen - 1;
+		const unsigned char *_lower = _keys;
+		const unsigned char *_mid;
+		const unsigned char *_upper = _keys + _klen - 1;
 		while (1) {
 			if ( _upper < _lower )
 				break;
@@ -389,9 +393,9 @@ _loop_head:
 
 	_klen = pdaRun->fsm_tables->range_lengths[pdaRun->fsm_cs];
 	if ( _klen > 0 ) {
-		const char *_lower = _keys;
-		const char *_mid;
-		const char *_upper = _keys + (_klen<<1) - 2;
+		const unsigned char *_lower = _keys;
+		const unsigned char *_mid;
+		const unsigned char *_upper = _keys + (_klen<<1) - 2;
 		while (1) {
 			if ( _upper < _lower )
 				break;

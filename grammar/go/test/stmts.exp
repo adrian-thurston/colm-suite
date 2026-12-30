@@ -1,0 +1,347 @@
+package stmts
+function simple
+  const: c | c = 1
+  var: v | v T
+  type: T | int
+  function literal: func()
+  define: x | 1
+  define: x, y | f()
+  define: x | 3
+  assign: x | 2
+  assign: x, y | y, x
+  assign: a[i], b.c, *p | 1, 2, 3
+  assign: x | += | 1
+  assign: x | -= | 1
+  assign: x | *= | 2
+  assign: x | /= | 2
+  assign: x | %= | 2
+  assign: x | &= | 1
+  assign: x | |= | 1
+  assign: x | ^= | 1
+  assign: x | <<= | 1
+  assign: x | >>= | 1
+  assign: x | &^= | 1
+  assign: _ | x
+  step: x++
+  step: a[i].b--
+  step: x++
+  send: ch | x
+  send: ch | <-ch
+  expression: <-ch
+  expression: f(x)
+  expression: (<-ch)
+  label: done
+  go: f(x)
+  go: func() { x++ }()
+  defer: mu.Unlock()
+  return: return
+  goto: done
+  unary: *p | p
+  unary: <-ch | ch
+  unary: <-ch | ch
+  unary: <-ch | ch
+  call: f | ()
+  call: f | (x)
+  call: f | (x)
+  call: func() { x++ } | ()
+  call: mu.Unlock | ()
+  index: a | [i]
+  selector: b | .c
+  selector: a[i] | .b
+  index: a | [i]
+  selector: mu | .Unlock
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+  int: 3
+  int: 1
+  int: 1
+  int: 2
+  int: 2
+  int: 2
+  int: 1
+  int: 1
+  int: 1
+  int: 1
+  int: 1
+  int: 1
+  int: 1
+  int: 3
+function headers
+  array: 2 | T
+  slice: T
+  slice: T
+  parameter: yield | func(int) bool
+  unnamed parameter: int
+  result: T
+  result: bool
+  result: bool
+  function literal: func() T
+  function literal: func() bool
+  function literal: func(yield func(int) bool)
+  define: x | (T{})
+  define: f | func() T { return T{} }
+  expression: a()
+  expression: yield(1)
+  expression: yield(2)
+  return: return T{}
+  return: return T{} == x
+  if: x == T | {...
+  if: x == pkg.T | {...
+  if: x == T[int] | {...
+  if: (x == T{}) | {...
+  if: f(T{}) | {...
+  if: a[T{1}] | {...
+  if: x == (T{1, 2}) | {...
+  if init: x := (T{});
+  if: x.ok | {...
+  if: x == [2]T{} | {...
+  if: len([]T{{}, {}}) > 0 | {...
+  if: x == struct{}{} | {...
+  if: f(func() bool { a(); return T{} == x }) | {...
+  switch: x
+  switch: (T{})
+  switch init: f := func() T { return T{} };
+  switch: f()
+  for range: _, x := range []T{{1}, {2}} | {...
+  for range: range T | {...
+  for range: x = range (T{}) | {...
+  for range: range func(yield func(int) bool) { yield(1); yield(2) } | {...
+  binary: x | T
+  binary: x | pkg.T
+  binary: x | T[int]
+  binary: x | T{}
+  binary: x | (T{1, 2})
+  binary: x | [2]T{}
+  binary: len([]T{{}, {}}) | 0
+  binary: x | struct{}{}
+  binary: T{} | x
+  call: f | (T{})
+  call: len | ([]T{{}, {}})
+  call: f | ()
+  call: f | (func() bool { a(); return T{} == x })
+  call: a | ()
+  call: yield | (1)
+  call: yield | (2)
+  selector: pkg | .T
+  index: T | [int]
+  index: a | [T{1}]
+  selector: x | .ok
+  literal: T | {}
+  literal: T | {}
+  literal: T | {1}
+  literal: T | {1, 2}
+  literal: T | {}
+  literal: [2]T | {}
+  literal: []T | {{}, {}}
+  literal: struct{} | {}
+  literal: []T | {{1}, {2}}
+  literal: T | {}
+  literal: T | {}
+  literal: T | {}
+  literal: T | {}
+  element: 1
+  element: 1
+  element: 2
+  element: {}
+  element: {}
+  element: {1}
+  element: 1
+  element: {2}
+  element: 2
+  int: 1
+  int: 1
+  int: 2
+  int: 2
+  int: 0
+  int: 1
+  int: 2
+  int: 1
+  int: 2
+function ifs
+  result: int
+  function literal: func()
+  define: x | f()
+  define: a, err | g(func() { h() })
+  assign: x | max
+  expression: h()
+  return: return x
+  return: return z
+  return: return y
+  return: return 0
+  if: x > max | {...
+  if init: x := f();
+  if: x < y | {...
+  else: else if x > z {...
+  if: x > z | {...
+  else: else {...
+  if init: ;
+  if: x | {...
+  if init: a, err := g(func() { h() });
+  if: err != nil | {...
+  binary: x | max
+  binary: x | y
+  binary: x | z
+  binary: err | nil
+  call: f | ()
+  call: g | (func() { h() })
+  call: h | ()
+  int: 0
+function switches
+  instance: List | [int]
+  slice: string
+  map: string | int
+  pointer: pkg.T
+  send channel: int
+  receive channel: int
+  unnamed parameter: int
+  result: float64
+  function literal: func()
+  define: x | f()
+  define: x | f()
+  define: y | f()
+  define: y | f(func() { g() })
+  expression: s3()
+  expression: s1()
+  expression: f1()
+  expression: f2()
+  expression: printString("x is nil")
+  expression: printInt(i)
+  expression: printString("don't know the type")
+  expression: g()
+  return: return
+  return: return
+  switch: tag
+  switch init: x := f();
+  switch
+  switch init: x := f();
+  switch: x
+  switch
+  default: s3()...
+  case: 0, 1, 2, 3 | s1()...
+  case: 4, 5 | 
+  case: x < 0 | return...
+  case: x > 0, x == -1 | fallthrough...
+  default: return...
+  case: x < y | f1(); f2()...
+  case: x == T{}.v | 
+  case: a[1:2] == b | 
+  type switch: x.(type)
+  type switch: i := x.(type)
+  type switch init: y := f();
+  type switch: i := y.(type)
+  type switch init: y := f(func() { g() });
+  type switch: y.x.(type)
+  type case: nil | printString("x is nil")...
+  type case: int, *pkg.T, []string | printInt(i)...
+  type case: func(int) float64, map[string]int | 
+  type case: <-chan int, chan<- int, struct{} | 
+  type case: List[int] | 
+  type default: printString("don't know the type")...
+  binary: x | 0
+  binary: x | 0
+  binary: x | -1
+  binary: x | y
+  binary: x | T{}.v
+  binary: a[1:2] | b
+  unary: -1 | 1
+  call: s3 | ()
+  call: s1 | ()
+  call: f | ()
+  call: f | ()
+  call: f1 | ()
+  call: f2 | ()
+  call: printString | ("x is nil")
+  call: printInt | (i)
+  call: printString | ("don't know the type")
+  call: f | ()
+  call: f | (func() { g() })
+  call: g | ()
+  selector: T{} | .v
+  slice of: a | [1:2]
+  selector: y | .x
+  literal: T | {}
+  int: 0
+  int: 1
+  int: 2
+  int: 3
+  int: 4
+  int: 5
+  int: 0
+  int: 0
+  int: 1
+  int: 1
+  int: 2
+  string: "x is nil"
+  string: "don't know the type"
+function fors
+  define: i | 0
+  assign: a | *= | 2
+  assign: i, j | 0, 1
+  assign: i, j | i+1, j-1
+  step: i++
+  expression: f(i)
+  label: outer
+  break: break outer
+  break: break
+  continue: continue outer
+  continue: continue
+  for: {...
+  for: a < b | {...
+  for: i := 0 | i < 10 | i++
+  for:  |  | 
+  for:  | i < 10 | 
+  for: i, j = 0, 1 |  | i, j = i+1, j-1
+  for range: i, x := range a | {...
+  for range: i = range a | {...
+  for range: a[0], b.c = range m | {...
+  for range: range ch | {...
+  for range: i := range 10 | {...
+  for: {...
+  for: {...
+  binary: a | b
+  binary: i | 10
+  binary: i | 10
+  binary: i | 1
+  binary: j | 1
+  call: f | (i)
+  index: a | [0]
+  selector: b | .c
+  int: 2
+  int: 0
+  int: 10
+  int: 10
+  int: 0
+  int: 1
+  int: 1
+  int: 1
+  int: 0
+  int: 10
+function selects
+  send: c2 | i2
+  expression: print("received ", i1)
+  expression: print("sent ", i2)
+  expression: print("received ", i3)
+  expression: print("no communication")
+  if: ok | {...
+  select case: i1 = <-c1 | print("received ", i1)...
+  select case: c2 <- i2 | print("sent ", i2)...
+  select case: i3, ok := (<-c3) | if ok {...
+  select case: a[f()] = <-c4 | 
+  select case: <-c5 | 
+  select default: print("no communication")...
+  unary: <-c1 | c1
+  unary: <-c3 | c3
+  unary: <-c4 | c4
+  unary: <-c5 | c5
+  call: print | ("received ", i1)
+  call: print | ("sent ", i2)
+  call: print | ("received ", i3)
+  call: f | ()
+  call: print | ("no communication")
+  index: a | [f()]
+  string: "received "
+  string: "sent "
+  string: "received "
+  string: "no communication"

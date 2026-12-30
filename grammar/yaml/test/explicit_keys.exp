@@ -1,0 +1,43 @@
++STR
++DOC
++MAP
+=VAL :plain
+=VAL :value
++SEQ
+=VAL :a
+=VAL :b
+-SEQ
++SEQ
+=VAL :c
+=VAL :d
+-SEQ
+=VAL |
++block
++key
++MAP
+=VAL :x
+=VAL :y
+-MAP
+=VAL :no value
+=VAL :
+=VAL :also none
+=VAL :
+=VAL :
+=VAL :no key
+=VAL :
+=VAL :neither key nor question mark
+=VAL :
+=VAL :
++MAP
+=VAL :nested
++MAP
+=VAL :deep
+=VAL :er
+-MAP
+-MAP
+=VAL :
+=VAL :last
+=VAL :end
+-MAP
+-DOC
+-STR

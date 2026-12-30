@@ -1,0 +1,161 @@
+command
+  assign a =
+    text 1
+command
+  assign a =
+  assign b =
+    variable $c
+  assign d =
+    double "
+      text e f
+    text g
+  assign h =
+    command substitution
+      command
+        name i
+command
+  assign a +=
+    text 2
+command
+  assign PATH =
+    text ~/bin:
+    variable $PATH
+  name make
+  arg -j2
+  arg x=1
+command
+  assign FOO =
+    text 1
+  name time
+  arg make
+command
+  assign a =
+    subscript
+      text 1
+    text 2
+  assign b +=
+    subscript
+      text i + 1
+    text 3
+  assign c =
+    subscript
+      double "
+        text x y
+    text 4
+  assign d =
+    subscript
+      variable $i
+    variable $j
+  assign e =
+    subscript
+      text f
+      brackets
+        text 0
+    text 5
+command
+  assign a =()
+command
+  assign a =()
+    element 1
+    element
+      double "
+        text two
+    element
+      variable $three
+    element
+      single 'fo ur'
+    element *.c
+    element x=1
+    element [ab]c
+command
+  assign a =()
+    element =
+      subscript
+        text 0
+      text a
+    element +=
+      subscript
+        text 1
+      text b
+    element =
+      subscript
+        double "
+          text x y
+      double "
+        text z
+    element =
+      subscript
+        variable $i
+    element =
+      subscript
+        text j + 1
+      text k
+command
+  assign a +=()
+    element 1
+    element 2
+    element
+      process substitution <(
+        command
+          name b
+declaration declare
+  arg -a
+  assign a =()
+    element 1
+    element 2
+  arg b
+declaration declare
+  arg -r
+  assign a =
+    text 1
+  arg
+    double "
+      variable $b
+  assign c =
+    subscript
+      text 1
+    text 2
+  arg -x
+declaration export
+  assign A =
+    text 1
+  arg B
+declaration local
+  assign x =
+    command substitution
+      command
+        name a
+        arg b
+  assign y =
+    double "
+      variable $z
+  redirect > f
+declaration readonly
+declaration typeset
+  arg -i
+  assign n +=
+    text 1
+declaration export
+  arg
+    double "
+      variable $a
+    text =b
+  arg
+    variable $c
+    text =d
+declaration export
+  assign a =
+    text 1
+  assign b =()
+    element 2
+command
+  assign a =
+    text b=c
+command
+  name
+    text a
+    double "
+      text b
+    text =c
+  arg 1a=b
+  arg a-b=c

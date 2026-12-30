@@ -1,0 +1,190 @@
+ExpressionStatement: 'use strict';
+EmptyStatement: ;
+BlockStatement: { }
+BlockStatement: { a; { b; } }
+  ExpressionStatement: a;
+  BlockStatement: { b; }
+    ExpressionStatement: b;
+IfStatement: if (a) b;
+  ExpressionStatement: b;
+IfStatement: if (a) b; else c;
+  ExpressionStatement: b;
+  ExpressionStatement: c;
+IfStatement: if (a) { b; } else if (c) { d; } else { e; }
+  BlockStatement: { b; }
+    ExpressionStatement: b;
+  IfStatement: if (c) { d; } else { e; }
+    BlockStatement: { d; }
+      ExpressionStatement: d;
+    BlockStatement: { e; }
+      ExpressionStatement: e;
+IfStatement: if (a) if (b) c; else d;
+  IfStatement: if (b) c; else d;
+    ExpressionStatement: c;
+    ExpressionStatement: d;
+IfStatement: if (a) if (b) c; else d; else e;
+  IfStatement: if (b) c; else d;
+    ExpressionStatement: c;
+    ExpressionStatement: d;
+  ExpressionStatement: e;
+IfStatement: if (a) { if (b) c; } else d;
+  BlockStatement: { if (b) c; }
+    IfStatement: if (b) c;
+      ExpressionStatement: c;
+  ExpressionStatement: d;
+IfStatement: if (a) while (b) if (c) d; else e;
+  WhileStatement: while (b) if (c) d; else e;
+    IfStatement: if (c) d; else e;
+      ExpressionStatement: d;
+      ExpressionStatement: e;
+IfStatement: if (a) for (;;) if (b) c; else d; else e;
+  ForStatement: for (;;) if (b) c; else d;
+    IfStatement: if (b) c; else d;
+      ExpressionStatement: c;
+      ExpressionStatement: d;
+  ExpressionStatement: e;
+IfStatement: if (a) f: if (b) c; else d;
+  LabeledStatement: f: if (b) c; else d;
+    IfStatement: if (b) c; else d;
+      ExpressionStatement: c;
+      ExpressionStatement: d;
+ForStatement: for (;;) { }
+  BlockStatement: { }
+ForStatement: for (a; b; c) d;
+  ExpressionStatement: d;
+ForStatement: for (a = 0, b = 1; a < b; a++, b--) c;
+  SequenceExpression: a = 0, b = 1
+    AssignmentExpression: a = 0
+    AssignmentExpression: b = 1
+  BinaryExpression: a < b
+  SequenceExpression: a++, b--
+    UpdateExpression: a++
+    UpdateExpression: b--
+  ExpressionStatement: c;
+ForStatement: for (var i = 0, j; i < 1; i++);
+  VariableDeclaration: var i = 0, j
+    VariableDeclarator: i = 0
+    VariableDeclarator: j
+  BinaryExpression: i < 1
+  UpdateExpression: i++
+  EmptyStatement: ;
+ForStatement: for (let i = ('a' in b) ? 1 : 2; ; );
+  VariableDeclaration: let i = ('a' in b) ? 1 : 2
+    VariableDeclarator: i = ('a' in b) ? 1 : 2
+      ConditionalExpression: ('a' in b) ? 1 : 2
+        BinaryExpression: 'a' in b
+  EmptyStatement: ;
+ForInStatement: for (const a in b) c;
+  VariableDeclaration: const a
+    VariableDeclarator: a
+  ExpressionStatement: c;
+ForOfStatement: for (a of [b, c]) d;
+  ArrayExpression: [b, c]
+  ExpressionStatement: d;
+ForOfStatement: for (const a of b) for (const c of d) e;
+  VariableDeclaration: const a
+    VariableDeclarator: a
+  ForOfStatement: for (const c of d) e;
+    VariableDeclaration: const c
+      VariableDeclarator: c
+    ExpressionStatement: e;
+ForOfStatement: for (let of of of);
+  VariableDeclaration: let of
+    VariableDeclarator: of
+  EmptyStatement: ;
+ForStatement: for (async of => { }; ; ) break;
+  ArrowFunctionExpression: async of => { }
+    BlockStatement: { }
+  BreakStatement: break;
+ForOfStatement: for await (const a of b) c;
+  VariableDeclaration: const a
+    VariableDeclarator: a
+  ExpressionStatement: c;
+WhileStatement: while (a) b;
+  ExpressionStatement: b;
+DoWhileStatement: do { a; } while (b);
+  BlockStatement: { a; }
+    ExpressionStatement: a;
+DoWhileStatement: do a; while (b);
+  ExpressionStatement: a;
+ExpressionStatement: c;
+LabeledStatement: a: b: for (;;) { continue a; break b; break; continue; }
+  LabeledStatement: b: for (;;) { continue a; break b; break; continue; }
+    ForStatement: for (;;) { continue a; break b; break; continue; }
+      BlockStatement: { continue a; break b; break; continue; }
+        ContinueStatement: continue a;
+        BreakStatement: break b;
+        BreakStatement: break;
+        ContinueStatement: continue;
+SwitchStatement: switch (a) { }
+SwitchStatement: switch (a) { case 1: case 2: b; break; default: c; case d, e: { } }
+  SwitchCase: case 1:
+  SwitchCase: case 2: b; break;
+    ExpressionStatement: b;
+    BreakStatement: break;
+  SwitchCase: default: c;
+    ExpressionStatement: c;
+  SwitchCase: case d, e: { }
+    SequenceExpression: d, e
+    BlockStatement: { }
+TryStatement: try { a; } catch { b; }
+  BlockStatement: { a; }
+    ExpressionStatement: a;
+  CatchClause: catch { b; }
+    BlockStatement: { b; }
+      ExpressionStatement: b;
+TryStatement: try { a; } catch (b) { c; }
+  BlockStatement: { a; }
+    ExpressionStatement: a;
+  CatchClause: catch (b) { c; }
+    BlockStatement: { c; }
+      ExpressionStatement: c;
+TryStatement: try { a; } catch ({ b, c: [d] }) { } finally { e; }
+  BlockStatement: { a; }
+    ExpressionStatement: a;
+  CatchClause: catch ({ b, c: [d] }) { }
+    ObjectPattern: { b, c: [d] }
+      Property: b
+      Property: c: [d]
+        ArrayPattern: [d]
+    BlockStatement: { }
+  BlockStatement: { e; }
+    ExpressionStatement: e;
+TryStatement: try { a; } finally { b; }
+  BlockStatement: { a; }
+    ExpressionStatement: a;
+  BlockStatement: { b; }
+    ExpressionStatement: b;
+ThrowStatement: throw new a(b);
+  NewExpression: new a(b)
+DebuggerStatement: debugger;
+BlockStatement: { using k = a, l = b; await using m = c; }
+  VariableDeclaration: using k = a, l = b;
+    VariableDeclarator: k = a
+    VariableDeclarator: l = b
+  VariableDeclaration: await using m = c;
+    VariableDeclarator: m = c
+ForOfStatement: for (using n of a);
+  VariableDeclaration: using n
+    VariableDeclarator: n
+  EmptyStatement: ;
+ForOfStatement: for (await using o of a);
+  VariableDeclaration: await using o
+    VariableDeclarator: o
+  EmptyStatement: ;
+ExpressionStatement: using;
+ExpressionStatement: using(a);
+  CallExpression: using(a)
+ExpressionStatement: using[a];
+  MemberExpression: using[a]
+VariableDeclaration: let...
+  VariableDeclarator: p = 1
+LabeledStatement: yes: 1;
+  ExpressionStatement: 1;
+ExpressionStatement: ({ }), function () { }, class { };
+  SequenceExpression: ({ }), function () { }, class { }
+    ObjectExpression: { }
+    FunctionExpression: function () { }
+      BlockStatement: { }
+    ClassExpression: class { }
+      ClassBody: { }

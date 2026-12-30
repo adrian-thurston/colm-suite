@@ -1,0 +1,45 @@
+# The tree of a document with each kind of value in it. Printing the tree gives
+# the input back, white space included.
+include 'json.lm'
+
+void show( V: value, Indent: str )
+{
+	switch V
+	case Object {
+		print( "object\n" )
+		if ( V.object.members ) {
+			for M: member in repeat( V.object.members ) {
+				print( Indent, "  ", $M.string, " is " )
+				show( M.value, Indent + "  " )
+			}
+		}
+	}
+	case Array {
+		print( "array\n" )
+		if ( V.array.elements ) {
+			for E: value in repeat( V.array.elements ) {
+				print( Indent, "  - " )
+				show( E, Indent + "  " )
+			}
+		}
+	}
+	case String
+		print( "string ", $V.string, "\n" )
+	case Number
+		print( "number ", $V.number, "\n" )
+	case True
+		print( "true\n" )
+	case False
+		print( "false\n" )
+	case Null
+		print( "null\n" )
+}
+
+parse D: document[ stdin ]
+if ( ! D ) {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+show( D.value, "" )
+print( D )

@@ -1,0 +1,61 @@
+include
+  file [a.mk]
+-include
+  file [a.mk]
+  file [b/*.mk]
+  file [$(files)]
+    variable files
+-include
+  file [$(deps:.o=.d)]
+  file [c:/x.mk]
+  file [a=b]
+    substitute deps: [.o] [.d]
+sinclude
+  file [x.mk]
+sinclude
+  file [indented.mk]
+-include
+  file [a.mk]
+  file [b.mk]
+include
+vpath
+  word [%.c]
+  word [src:../src]
+vpath
+  word [%.h]
+  word [$(dirs)]
+  word [include]
+    variable dirs
+vpath
+  word [%.c]
+vpath
+load
+  object [x.so(init)]
+-load
+  object [./a.so]
+  object [./b.so(init)]
+-load
+  object [$(so)]
+    variable so
+comment [# These only start with the names of directives.]
+rule :
+  target [include.mk]
+  prerequisite [a]
+assignment
+  export-x := [1]
+rule :
+  target [define$(x)]
+    variable x
+  prerequisite [a]
+rule :
+  target [includes]
+  prerequisite [b]
+rule :
+  target [endif.x]
+  prerequisite [include]
+  prerequisite [export]
+  prerequisite [define]
+  prerequisite [endif]
+assignment
+  ifeq$(x) = [1]
+    variable x

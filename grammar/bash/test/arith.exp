@@ -1,0 +1,193 @@
+arithmetic
+  ,
+    =
+      name a
+      number 1
+    +=
+      name b
+      number 2
+arithmetic
+  +
+    postfix ++
+      name a
+    prefix --
+      name b
+arithmetic
+  ||
+    &&
+      unary !
+        name a
+      unary ~
+        name b
+    name c
+arithmetic
+  -
+    unary -
+      name a
+    unary -
+      name b
+arithmetic
+  +
+    name a
+    %
+      *
+        name b
+        **
+          name c
+          **
+            number 2
+            number 3
+      number 4
+arithmetic
+  *
+    ( )
+      +
+        name a
+        name b
+    name c
+arithmetic
+  ?:
+    name a
+    name b
+    ?:
+      name c
+      name d
+      name e
+arithmetic
+  =
+    name a
+    =
+      name b
+      name c
+arithmetic
+  |
+    <<
+      name a
+      number 1
+    ^
+      &
+        >>
+          name b
+          number 2
+        name c
+      name d
+arithmetic
+  !=
+    ==
+      <=
+        name a
+        name b
+      >
+        name c
+        name d
+    name e
+arithmetic
+  ,
+    ,
+      ,
+        ,
+          ,
+            ,
+              ,
+                ,
+                  <<=
+                    name a
+                    number 1
+                  >>=
+                    name a
+                    number 2
+                |=
+                  name a
+                  number 3
+              &=
+                name a
+                number 4
+            ^=
+              name a
+              number 5
+          *=
+            name a
+            number 6
+        /=
+          name a
+          number 7
+      %=
+        name a
+        number 8
+    -=
+      name a
+      number 9
+arithmetic
+  +
+    name a
+      subscript
+        text 1
+    *
+      name a
+        subscript
+          text i + 1
+      name a
+        subscript
+          variable $x
+arithmetic
+  +
+    +
+      +
+        +
+          number 0x1F
+          number 16#ff
+        number 2#1010
+      number 010
+    number 64#a_@
+arithmetic
+  +
+    -
+      +
+        variable $a
+        *
+          param b
+          command substitution
+            command
+              name c
+      /
+        backquotes
+          command
+            name d
+        double "
+          variable $e
+    single '1'
+arithmetic
+  +
+    +
+      number 1
+      variable $op
+      number 2
+      number 16#
+      variable $x
+    variable $a
+    variable $b
+arithmetic
+  +
+    name a
+    name b
+command
+  name echo
+  arg
+    arithmetic
+      -
+        -
+          name a
+          name b
+        name c
+  arg
+    arithmetic
+      postfix ++
+        name a
+          subscript
+            text 0
+command
+  name let
+  arg a=1
+  arg
+    double "
+      text b = 2

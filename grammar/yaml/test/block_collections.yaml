@@ -1,0 +1,22 @@
+# Sequences and mappings, nested by indentation.
+name: colm
+versions:
+  - 0.14
+  - major: 1
+    minor: 0
+    tags:
+      - a
+      - b
+same column:
+- one
+- two
+compact:
+  - - 1
+    - 2
+  -   - 3
+  - x: 1
+    y: 2
+deeper:
+      a:
+       b: c
+last: end

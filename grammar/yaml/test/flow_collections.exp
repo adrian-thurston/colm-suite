@@ -1,0 +1,116 @@
++STR
++DOC
++SEQ
++SEQ []
+-SEQ
++MAP {}
+-MAP
++SEQ []
+=VAL :a
+=VAL :b
+-SEQ
++SEQ []
+=VAL :a
+=VAL :b
+-SEQ
++SEQ []
++SEQ []
+=VAL :a
+-SEQ
++MAP {}
+=VAL :b
+=VAL :c
+-MAP
+-SEQ
++MAP {}
+=VAL :a
+=VAL :1
+=VAL :b
+=VAL :
+=VAL :c
+=VAL :
+=VAL "d"
+=VAL :2
+=VAL :e
+=VAL :3
+-MAP
++MAP {}
+=VAL :a
+=VAL :b
+=VAL :c
+=VAL :
+=VAL :
+=VAL :
+=VAL :
+=VAL :d
+-MAP
++SEQ []
++MAP {}
+=VAL :a
+=VAL :b
+-MAP
++MAP {}
+=VAL :c
+=VAL :d
+-MAP
++MAP {}
+=VAL :
+=VAL :e
+-MAP
++MAP {}
+=VAL "f"
+=VAL :g
+-MAP
++MAP {}
+=VAL :h
+=VAL :
+-MAP
+-SEQ
++SEQ []
+=VAL :a
++b
+=VAL "c
++d"
+-SEQ
++MAP {}
+=VAL :a:b
+=VAL :
+=VAL :c::d
+=VAL :
+=VAL :e:
+=VAL :f
+=VAL :http://x/y
+=VAL :z
+-MAP
++SEQ []
+=VAL :::a
+=VAL :-b
+=VAL :?c
+=VAL :-1
+-SEQ
++MAP {}
+=VAL :a
+=VAL :b
+=VAL :c
+=VAL :d
+-MAP
++MAP {}
+=VAL :a
+=VAL :b
+=VAL "c"
+=VAL :d
+-MAP
++SEQ []
++SEQ []
++SEQ []
++SEQ []
++SEQ []
+=VAL :a
+-SEQ
+-SEQ
+-SEQ
+-SEQ
+-SEQ
+-SEQ
+-DOC
+-STR

@@ -1,0 +1,89 @@
+# Scripts with an error, one to a line, with escapes as in printf %b. In front of
+# each is the line and column that the parser has to give, which is where it got to.
+# A newline is added at the end of each.
+
+1:9	if a; fi
+1:14	if a; then fi
+2:1	if true; then echo fi
+2:1	if a; then b;
+1:3	fi
+1:5	then
+1:1	}
+1:1	)
+1:1	; a
+1:1	&& a
+1:1	| a
+1:5	a & ; b
+1:3	a ;; b
+1:6	a && ;
+2:1	a &&
+2:1	a |
+1:3	{ }
+1:2	()
+2:1	{ a }
+2:1	{ a;
+2:1	(a
+1:4	(a))
+1:5	(a) b
+1:11	{ a; } >b c
+1:17	while a; b; done
+1:17	while a; do done
+1:18	while a; do b; fi
+1:17	for a in b c d; e; done
+1:17	for a in b { c; }
+1:7	for a b; do c; done
+1:11	for ((a; b)); do c; done
+1:13	case a in b c) d;; esac
+2:1	case a in b) echo c esac
+1:8	case a b) c;; esac
+2:1	case a in b) c;;
+1:5	f() a
+1:12	f() { a; } b
+2:1	f() {
+2:1	function f
+2:1	function f()
+1:5	a() b() { c; }
+1:6	a=1 f() { a; }
+2:1	a=(1
+1:4	a=(1;2)
+1:4	a=(b=(1))
+1:6	echo a=(1)
+1:6	echo a(b)
+1:7	echo (a)
+1:4	a >
+1:5	a > > b
+1:5	a < <b
+1:7	a 2>c<
+1:5	a <<
+2:1	echo "a
+1:6	echo 'a
+1:6	echo `a
+2:1	echo $(a
+1:9	echo $(a;;)
+1:9	echo ${a
+1:4	[[ ]]
+1:4	[[ a
+1:6	[[ a b ]]
+1:8	[[ a &&]]
+1:4	[[ a\n]]
+1:7	[[ -f ]]
+1:7	[[ a =\nb ]]
+1:9	[[ a == ]]
+1:11	[[ a =~ b c ]]
+1:7	[[ (a ]]
+1:6	[[ a ) ]]
+1:6	[[ a ]]b
+1:14	<a if b; then c; fi
+2:3	a\nb )\nc
+3:3	f() {\na\nb )\n}
+1:13	a "$(b c; fi)" d
+1:3	! ;; a
+
+# Bash finds the error in these only when it runs them.
+
+1:9	echo ${a b}
+1:8	echo ${}
+1:13	echo $((1 + ))
+1:14	echo $((1 2 +))
+1:6	((1 +))
+4:1	a <<A\n$(b\nA

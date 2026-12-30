@@ -1,0 +1,54 @@
+#
+# Checks which small programs the grammar takes. Reads a file of cases from
+# stdin. A case is a line that says what to expect, and the lines of a program:
+#
+#   === accept: a function
+#   fn f() void {}
+#   === reject: a function without a return type
+#   fn f() {}
+#
+# Prints the cases that go the other way, and exits with 1 if there are any.
+#
+include 'zig.lm'
+
+namespace cases
+	lex
+		token accept  / '=== accept: ' [^\n]* '\n' /
+		token reject_ / '=== reject: ' [^\n]* '\n' /
+		token line    / [^\n]* '\n' /
+	end
+
+	def test_case
+		[Title: accept Text: line*] :Accept
+	|	[Title: reject_ Text: line*] :Reject
+
+	def test_cases
+		[test_case*]
+end
+
+parse Cases: cases::test_cases[ stdin ]
+if ( ! Cases ) {
+	send stderr ["cases: " error "\n"]
+	exit( 1 )
+}
+
+Wrong: int = 0
+for C: cases::test_case in Cases {
+	parse P: program[ $C.Text ]
+	switch C
+	case Accept {
+		if ( ! P ) {
+			print( "the grammar rejects: ", $C.Title, "  ", error, "\n" )
+			Wrong = Wrong + 1
+		}
+	}
+	case Reject {
+		if ( P ) {
+			print( "the grammar accepts: ", $C.Title )
+			Wrong = Wrong + 1
+		}
+	}
+}
+
+if ( Wrong > 0 )
+	exit( 1 )

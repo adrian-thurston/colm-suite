@@ -1,0 +1,94 @@
+package semicolons
+import "fmt"
+import "os"
+import "io"
+declaration
+  type: A | int
+  type: B | struct { x int; y, z string }
+  type: C | interface { M(); N() }
+  field: x | int
+  field: y, z | string
+  interface method: M | ()
+  interface method: N | ()
+declaration
+  var: a, b | a, b = 1, 2
+  int: 1
+  int: 2
+declaration
+  var: c | c = f(a,...
+  call: f | (a,...
+declaration
+  var: d | d = a
+declaration
+  var: e | e = b
+declaration
+  var: g | g = a + /* but not after an operator...
+  binary: a | b
+declaration
+  var: h | h = a /* one * two ** three */ + /**/ b
+  binary: a | b
+function tokens
+  parameter: x | int
+  result: (x int)
+  assign: x | 0x1F
+  assign: x | 1.5
+  assign: x | 2i
+  assign: x | 'c'
+  assign: x | "s"
+  assign: x | `...
+  assign: x | a[1]
+  assign: x | f()
+  step: x++
+  step: x--
+  return: return
+  break: break
+  continue: continue
+  switch
+  case: true | fallthrough...
+  default: 
+  for: {...
+  call: f | ()
+  index: a | [1]
+  int: 0x1F
+  float: 1.5
+  imaginary: 2i
+  rune: 'c'
+  string: "s"
+  string: `...
+  int: 1
+function one_line
+  define: x | 1
+  define: y | 2
+  expression: fmt.Println(x, y)
+  call: fmt.Println | (x, y)
+  selector: fmt | .Println
+  int: 1
+  int: 2
+function final
+  result: int
+  return: return 1
+  int: 1
+function empty
+function nothing
+function open_lines
+  var: break_, returned, typed | break_, returned, typed int
+  define: x | a +...
+  assign: _, _, _ | break_, returned,...
+  expression: fmt....
+  if: x == 1 | {...
+  else: else if x == 2 { } else {...
+  if: x == 2 | { }
+  else: else {...
+  binary: a | b
+  binary: x | 1
+  binary: x | 2
+  call: fmt.... | (...
+  selector: fmt | ....
+  int: 1
+  int: 2
+function labels
+  label: L
+  label: M
+  label: end
+  break: break L
+  for: { break L }

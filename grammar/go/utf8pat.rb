@@ -130,14 +130,26 @@ end
 
 file = open( unicode_data )
 dict = {}
+range_first = nil
 
 file.each_line do |line|
 	next if line =~ /^[ \t\v]*#/;
 	next if line =~ /^[ \t\v]*$/;
 	range, description, category = line.split(/;/)
 
+	# The large blocks, such as the CJK ideographs, are given by a pair of
+	# lines, <NAME, First> and <NAME, Last>. All that is between them belongs to
+	# the category too.
+	if description =~ /, First>$/
+		range_first = range.hex
+		next
+	end
+
+	first = range_first.nil? ? range.hex : range_first
+	range_first = nil
+
 	if category =~ target_category
-		add_to_dict( dict, utf8_enc( range.hex ) )
+		first.upto( range.hex ) { |n| add_to_dict( dict, utf8_enc( n ) ) }
 	end
 end
 

@@ -1,0 +1,557 @@
+const optional
+  type
+    optional
+      id u8
+  value
+    id null
+const optionals
+  type
+    optional
+      optional
+        pointer one
+          optional
+            id u8
+  value
+    id null
+const pointers
+  type
+    struct
+      field
+        type
+          pointer one
+            id u8
+      field
+        type
+          pointer one const
+            id u8
+      field
+        type
+          pointer one volatile
+            id u8
+      field
+        type
+          pointer one allowzero
+            id u8
+      field
+        type
+          pointer one
+            align
+              number 4
+            id u8
+      field
+        type
+          pointer one
+            align
+              number 4
+            start
+              number 2
+            end
+              number 1
+            id u8
+      field
+        type
+          pointer one
+            addrspace
+              literal gs
+            id u8
+      field
+        type
+          pointer one allowzero const volatile
+            align
+              @alignOf
+                id T
+            addrspace
+              literal gs
+            id u8
+      field
+        type
+          pointer one const volatile
+            align
+              number 4
+            id u8
+      field
+        type
+          pointer one
+            pointer one
+              id u8
+      field
+        type
+          pointer one
+            pointer one const
+              pointer one
+                id u8
+      field
+        type
+          pointer one
+            pointer one
+              pointer one const
+                id u8
+  value
+    id undefined
+const many
+  type
+    struct
+      field
+        type
+          pointer many
+            id u8
+      field
+        type
+          pointer many const
+            id u8
+      field
+        type
+          pointer many const
+            sentinel
+              number 0
+            id u8
+      field
+        type
+          pointer many
+            sentinel
+              init
+                set a
+                  number 1
+            align
+              number 4
+            id u8
+      field
+        type
+          pointer c
+            id u8
+      field
+        type
+          pointer c const volatile
+            id u8
+      field
+        type
+          pointer c
+            pointer c
+              id u8
+  value
+    id undefined
+const slices
+  type
+    struct
+      field
+        type
+          pointer slice
+            id u8
+      field
+        type
+          pointer slice const
+            id u8
+      field
+        type
+          pointer slice const
+            sentinel
+              number 0
+            id u8
+      field
+        type
+          pointer slice allowzero
+            sentinel
+              +
+                id a
+                id b
+            align
+              number 4
+            id u8
+      field
+        type
+          pointer slice
+            pointer slice
+              id u8
+      field
+        type
+          pointer slice
+            optional
+              pointer one
+                pointer slice const
+                  id u8
+  value
+    id undefined
+const arrays
+  type
+    struct
+      field
+        type
+          array
+            number 3
+            id u8
+      field
+        type
+          array
+            +
+              id a
+              id b
+            sentinel
+              number 0
+            id u8
+      field
+        type
+          array
+            number 2
+            array
+              number 3
+              id u8
+      field
+        type
+          array
+            id c
+            id u8
+      field
+        type
+          array
+            block blk:
+              break :blk
+                number 3
+            id u8
+      field
+        type
+          array
+            if
+              id a
+              then
+                number 1
+              else
+                number 2
+            id u8
+      field
+        type
+          array
+            number 2
+            pointer one
+              id u8
+      field
+        type
+          array
+            block a:
+              break :a
+                number 1
+            sentinel
+              number 0
+            id u8
+  value
+    id undefined
+const errors
+  type
+    struct
+      field
+        type
+          !
+            error_set
+            id u8
+      field
+        type
+          !
+            error_set
+              name A
+            id u8
+      field
+        type
+          !
+            error_set
+              name A
+              name B
+            id u8
+      field
+        type
+          !
+            id anyerror
+            id void
+      field
+        type
+          !
+            id E
+            optional
+              id u8
+      field
+        type
+          !
+            access E
+              access b
+                id a
+            !
+              id F
+              id u8
+      field
+        type
+          !
+            @TypeOf
+              id a
+            id u8
+  value
+    id undefined
+const Documented
+  value
+    error_set
+      doc /// The first.
+      name First
+      doc /// The second,
+      doc /// on two lines.
+      name Second
+      name Third
+const function
+  type
+    fn
+      return
+        id void
+  value
+    id undefined
+const functions
+  type
+    struct
+      field
+        type
+          pointer one const
+            fn
+              param a
+                id u8
+              param
+                id u8
+              callconv
+                literal c
+              return
+                id u8
+      field
+        type
+          pointer one const
+            fn
+              param ...
+              return
+                id void
+      field
+        type
+          pointer one const
+            fn
+              return !
+                id void
+      field
+        type
+          optional
+            fn
+              return
+                !
+                  id anyerror
+                  id void
+  value
+    id undefined
+const names
+  type
+    struct
+      field
+        type
+          access C
+            access b
+              id a
+      field
+        type
+          call
+            id f
+            id u8
+      field
+        type
+          access T
+            call
+              id f
+              id u8
+      field
+        type
+          call
+            access ArrayList
+              id std
+            pointer slice const
+              id u8
+      field
+        type
+          @TypeOf
+            id a
+      field
+        type
+          @Vector
+            number 4
+            id u8
+      field
+        type
+          anyframe
+      field
+        type
+          anyframe
+            id u8
+      field
+        type
+          struct
+            field
+              type
+                id u8
+      field
+        type
+          enum
+            field
+              type
+                id a
+      field
+        type
+          group
+            id u8
+  value
+    id undefined
+var conditional
+  type
+    if
+      id a
+      then
+        id u8
+      else
+        id u16
+  value
+    number 0
+var conditional_capture
+  type
+    if
+      id a
+      then b
+        id b
+      else err
+        id err
+  value
+    number 0
+var chosen
+  type
+    switch
+      id a
+      case
+        number 1
+        then
+          id u8
+      case else
+        then
+          id u16
+  value
+    number 0
+var computed
+  type
+    comptime
+      call
+        id T
+        id u8
+  value
+    number 0
+var blocked
+  type
+    block blk:
+      break :blk
+        id u8
+  value
+    number 0
+var looped
+  type
+    for
+      id a
+      body x
+        id x
+      else
+        id u8
+  value
+    number 0
+var looped_label
+  type
+    for inline outer:
+      id a
+      ..
+        number 0
+      body x i
+        id x
+      else
+        id u8
+  value
+    number 0
+var waited
+  type
+    while
+      id a
+      continue
+        +=
+          id i
+          number 1
+      body x
+        id x
+      else err
+        id err
+  value
+    number 0
+var waited_label
+  type
+    while outer:
+      id a
+      body
+        id x
+      else
+        id y
+  value
+    number 0
+var conditional_only
+  type
+    if
+      id a
+      then
+        id u8
+  value
+    number 0
+var looped_only
+  type
+    for
+      id a
+      body x
+        id x
+  value
+    number 0
+var waited_only
+  type
+    while inline
+      id a
+      body
+        id x
+  value
+    number 0
+const as_values
+  value
+    init
+      optional
+        id u8
+      pointer one
+        id u8
+      pointer slice const
+        id u8
+      array
+        number 3
+        id u8
+      !
+        id E
+        id u8
+      pointer many
+        sentinel
+          number 0
+        id u8
+      anyframe
+        id u8
+const compared
+  value
+    and
+      ==
+        id T
+        pointer slice const
+          id u8
+      !=
+        id U
+        optional
+          pointer one
+            id u8
+const union_of
+  value
+    ==
+      !
+        id A
+        id B
+      id C

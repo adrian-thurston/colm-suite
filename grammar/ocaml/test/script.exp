@@ -1,0 +1,31 @@
+#use "topfind"
+  directive: [#] [use] ["topfind"]
+#require "str"
+  directive: [#] [require] ["str"]
+#directory "a"
+  directive: [#] [directory] ["a"]
+#load "b.cma"
+  directive: [#] [load] ["b.cma"]
+let x = 1
+x + 1
+  expr_add: [x] [+] [1]
+#show List
+  directive: [#] [show] [List]
+#trace M.f
+  directive: [#] [trace] [M.f]
+#print_length 10
+  directive: [#] [print_length] [10]
+#labels true
+  directive: [#] [labels] [true]
+let o = object method use = 1 end
+  class_field: [method] [use = 1]
+let y = o #use
+  simple_expr: [o] [#] [use]
+f x; g y
+  seq_expr: [f x] [;] [g y]
+  expr_app: [f] [x]
+  expr_app: [g] [y]
+type t = A of int
+  constr_decl: [A] [of int]
+A 1
+  expr_app: [A] [1]

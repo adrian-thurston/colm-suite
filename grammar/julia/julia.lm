@@ -1,0 +1,2223 @@
+#
+# A grammar for Julia, as of version 1.12.
+#
+# To parse a file, give the parse an object of the context, as parsejulia.lm
+# does:
+#
+#   Julia: julia = new julia()
+#   parse Program: julia::program( Julia )[ stdin ]
+#
+# In Julia, what a character means often depends on the space around it, on the
+# token before it, and on the brackets and blocks it is in:
+#
+#   [a -b]  is two elements, and [a - b] is one
+#   f(x)    is a call, and in @m f (x) the macro has two arguments
+#   a'      is the adjoint of a, and 'a' is a character
+#   a[end]  is the last element, and end elsewhere closes a block
+#
+# The token actions settle all of this. They keep the open brackets and blocks
+# in a stack, and give the parser a token of its own for each meaning. The next
+# token is then always enough to choose a production, so the parser never has to
+# back up in a program without errors.
+#
+# An operator binds as its token's place in the precedence statements says.
+# Operators of one precedence share a token, whose text tells them apart. So
+# op_plus is +, -, |, .+, ⊕ and more.
+#
+# The grammar takes some programs that Julia rejects. In these, its trees are not
+# grouped as Julia's are:
+#
+#   a < b <= c   is grouped to the left, where Julia has one flat comparison
+#   a:b:c:d      is a:b:(c:d), where Julia has (a:b:c):d
+#   +(a, b)^2    is + before (a, b)^2, where Julia calls + first
+#   -1::T        is -(1::T), where Julia has (-1)::T
+#
+# In (@m a + b), if there is a newline before the +, Julia has (@m a) + b, and
+# the grammar has @m (a + b).
+#
+
+include 'operators.lm'
+
+context julia
+
+	#
+	# The state of the scanner.
+	#
+
+	# An open bracket or block, or something else that changes how the text in
+	# it is scanned.
+	struct mode
+		# What was opened, one of:
+		#   1  a block, or the program
+		#   2  brackets in which newlines are only space: parentheses, type
+		#      parameters, and square brackets once a comma or a for is seen
+		#   3  square brackets, or braces, that may hold a matrix
+		#   4  the arguments of a macro called without parentheses
+		#   5  a conditional, from its ? to its :
+		Kind: int
+
+		# A newline is a token. This isn't set for the arguments of a macro, which
+		# end there in any case.
+		Newlines: bool
+
+		# The type of token to put between two operands with space between them,
+		# or 0 for none.
+		Separator: int
+
+		# In an index: begin and end are values.
+		Index: bool
+
+		# A for after an operand starts a generator, even in the arguments of a
+		# macro.
+		Generator: bool
+
+		# 1 in the head of a for, before the in, and 2 after it. 3 in the head
+		# of a let or a do. 4 in an import or an export. In all of these, commas
+		# separate the parts.
+		Head: int
+
+		# In the signature of a function or a macro.
+		Signature: bool
+
+		# After a where. A <: is then the bound of a type variable.
+		Bound: bool
+
+		# A string that starts a statement can be the docstring of what follows.
+		Docs: bool
+
+		# In such a string.
+		InDoc: bool
+
+		# The arguments so far of @doc, plus one, or 0 for any other macro.
+		DocArgs: int
+	end
+
+	Modes: list<mode>
+
+	# What came before the token being scanned, one of:
+	#   0  something that needs an operand after it. A newline is only space.
+	#   1  an operand
+	#   2  an operand that is a number
+	#   3  something that needs a name after it. Keywords and operators are names.
+	#   4  the start of a statement, or of nothing. A newline is a token.
+	#   5  the name of a macro that is called without parentheses, so far
+	#   6  the string of a string macro, which can have a suffix
+	#   7  the closing parenthesis of a signature
+	#   8  a comma, which is like 0, but can have an = after it
+	#   9  a string that started a statement
+	#   10 something that can have an operand after it. A newline is a token.
+	Prev: int
+
+	# There was space before the token being scanned.
+	Space: bool
+
+	# The type of the token to put before the token being scanned, or 0 for none.
+	Glue: int
+
+	# How many characters of the match are the operator.
+	Length: int
+
+	# What follows the operator, one of:
+	#   0  something else
+	#   1  space
+	#   2  the end of a line, or something that ends an expression
+	After: int
+
+	mode top()
+	{
+		if ! Modes {
+			Modes = new list<mode>()
+			M: mode = new mode()
+			M->Kind = 1
+			M->Newlines = true
+			M->Docs = true
+			Modes->push( M )
+			Prev = 4
+		}
+		return Modes->top
+	}
+
+	void open_block( Docs: bool )
+	{
+		M: mode = new mode()
+		M->Kind = 1
+		M->Newlines = true
+		M->Docs = Docs
+		Modes->push( M )
+	}
+
+	void open_group()
+	{
+		T: mode = top()
+		M: mode = new mode()
+		M->Kind = 2
+		M->Index = T->Index
+		M->Generator = true
+		Modes->push( M )
+		Prev = 0
+	}
+
+	void open_square( Separator: int, Index: bool )
+	{
+		T: mode = top()
+		M: mode = new mode()
+		M->Kind = 3
+		M->Newlines = true
+		M->Separator = Separator
+		M->Index = T->Index
+		if Index
+			M->Index = true
+		M->Generator = true
+		Modes->push( M )
+		Prev = 0
+	}
+
+	void open_macro( Name: str )
+	{
+		T: mode = top()
+		M: mode = new mode()
+		M->Kind = 4
+		M->Separator = typeid<MACRO_SPACE>
+		if ( Name == "@doc" )
+			M->DocArgs = 1
+		M->Index = T->Index
+		M->Generator = T->Generator
+		Modes->push( M )
+	}
+
+	void open_cond()
+	{
+		T: mode = top()
+		M: mode = new mode()
+		M->Kind = 5
+		M->Newlines = T->Newlines
+		M->Separator = T->Separator
+		M->Index = T->Index
+		M->Generator = T->Generator
+		Modes->push( M )
+		Prev = 0
+	}
+
+	# The arguments of a macro end where the line, or what the call is in, ends.
+	mode close_macros()
+	{
+		T: mode = top()
+		while ( T->Kind == 4 ) {
+			Modes->pop()
+			T = Modes->top
+		}
+		return T
+	}
+
+	void close_bracket()
+	{
+		T: mode = top()
+		while ( T->Kind == 4 || T->Kind == 5 ) {
+			Modes->pop()
+			T = Modes->top
+		}
+
+		# If there is no bracket to close, the parse is about to fail.
+		if ( T->Kind != 1 )
+			Modes->pop()
+
+		Prev = 1
+		Space = false
+	}
+
+	# Get back to the block that a keyword such as else or end belongs to.
+	mode close_to_block()
+	{
+		T: mode = top()
+		while ( T->Kind != 1 ) {
+			Modes->pop()
+			T = Modes->top
+		}
+		T->Head = 0
+		T->Signature = false
+		T->Bound = false
+		return T
+	}
+
+	bool after_operand()
+	{
+		if ( Prev == 1 || Prev == 2 || Prev == 6 || Prev == 7 || Prev == 9 )
+			return true
+		return false
+	}
+
+	# Scan a token that starts an operand. Next is what Prev is after it.
+	void operand( Next: int )
+	{
+		T: mode = top()
+		Glue = 0
+		if ( Prev == 5 )
+			Glue = T->Separator
+		elsif ( Prev == 9 )
+			Glue = typeid<DOC_SPACE>
+		elsif ( Prev == 1 || Prev == 2 || Prev == 6 ) {
+			if ( Space )
+				Glue = T->Separator
+			else
+				Glue = typeid<JUXTAPOSE>
+		}
+
+		if ( T->DocArgs > 0 && Glue == typeid<MACRO_SPACE> )
+			T->DocArgs = T->DocArgs + 1
+
+		Prev = Next
+		Space = false
+	}
+
+	# The type of a newline, or of the space it is if it doesn't end anything.
+	int line_end( InRow: bool )
+	{
+		T: mode = top()
+		Space = true
+		if ( Prev == 0 || Prev == 3 || Prev == 8 )
+			return typeid<ws>
+
+		T = close_macros()
+		if ( Prev == 5 )
+			Prev = 1
+		if ( ! T->Newlines || ( InRow && T->Kind == 3 ) )
+			return typeid<ws>
+
+		Prev = 4
+		T->Head = 0
+		T->Signature = false
+		T->Bound = false
+		return typeid<newline>
+	}
+
+	# The start and the end of a string that isn't raw.
+	void open_string()
+	{
+		IsDoc: bool = false
+		T: mode = top()
+		if ( Prev == 4 && T->Docs )
+			IsDoc = true
+		operand( 0 )
+		T->InDoc = IsDoc
+	}
+
+	void close_string()
+	{
+		T: mode = top()
+		Prev = 1
+		if ( T->InDoc )
+			Prev = 9
+		T->InDoc = false
+		Space = false
+	}
+
+	# Scan an operator. Binary and Prefix are the types of its tokens, or 0 for
+	# an operator that can't be used that way. An operator that is neither here
+	# is a name: the + in map(+, x), or in :+.
+	int operator( Text: str, Binary: int, Prefix: int )
+	{
+		T: mode = top()
+		look_after( Text )
+
+		# The dot in import Base.+ isn't part of the operator.
+		if ( T->Head == 4 && Prev == 1 && Text.prefix( 1 ) == "." ) {
+			Length = 1
+			Glue = 0
+			Prev = 3
+			return typeid<DOT>
+		}
+
+		if ( Prev == 3 ) {
+			operand( 1 )
+			return typeid<op_name>
+		}
+
+		if ( Binary != 0 && after_operand() ) {
+			IsBinary: bool = true
+			if ( Prefix != 0 ) {
+				# The + of function f() +x end starts the body.
+				if ( Prev == 7 )
+					IsBinary = false
+
+				# [a -b] is two elements, but [a <:b] is one.
+				if ( Space && After != 1 && T->Separator != 0 &&
+						Prefix != typeid<PRE_SUBTYPE> )
+					IsBinary = false
+			}
+
+			if ( IsBinary ) {
+				T->Bound = false
+				Glue = 0
+				Prev = 0
+				Space = false
+				return Binary
+			}
+		}
+
+		if ( Prefix != 0 && After != 2 && ! ( T->Signature && Prev == 0 ) ) {
+			operand( 0 )
+			return Prefix
+		}
+
+		operand( 1 )
+		return typeid<op_name>
+	}
+
+	# Split a match into an operator and what follows it. See op_end.
+	void look_after( Text: str )
+	{
+		After = 0
+		Length = Text.length
+
+		# The = of ! = x isn't part of the operator, but that of != is.
+		if ( Length > 2 && Text.suffix( Length - 2 ) == " =" ) {
+			After = 2
+			Length = Length - 1
+			Text = Text.prefix( Length )
+		}
+
+		while ( Length > 1 ) {
+			C: str = Text.suffix( Length - 1 )
+			if ( C == " " || C == "\t" ) {
+				if ( After == 0 )
+					After = 1
+			}
+			elsif ( C == "\n" || C == "\r" || C == ")" || C == "," ||
+					C == ";" || C == "\]" || C == "}" )
+				After = 2
+			else
+				return nil
+
+			Length = Length - 1
+			Text = Text.prefix( Length )
+		}
+	}
+
+	# The type of an = or an in. Type is what it is outside the head of a for.
+	int equals( Type: int )
+	{
+		T: mode = top()
+		if ( Prev == 8 || after_operand() ) {
+			T->Bound = false
+			Prev = 0
+			Space = false
+			Glue = 0
+			if ( T->Head == 1 ) {
+				T->Head = 2
+				return typeid<FOR_IN>
+			}
+			return Type
+		}
+		operand( 1 )
+		return typeid<op_name>
+	}
+
+	# The type of a <: or a >:.
+	int subtype( Text: str )
+	{
+		T: mode = top()
+		if ( T->Bound && after_operand() ) {
+			Prev = 0
+			Space = false
+			Glue = 0
+			return typeid<BOUND>
+		}
+		Type: int = operator( Text, typeid<SUBTYPE>, typeid<PRE_SUBTYPE> )
+		Length = 2
+		return Type
+	}
+
+	# The type of a colon.
+	int colon()
+	{
+		T: mode = top()
+		if ( T->Head == 4 ) {
+			Glue = 0
+			return typeid<IMPORT_COLON>
+		}
+
+		if ( Prev != 3 && T->Kind == 5 && ( after_operand() || ( Space && After != 0 ) ) ) {
+			Modes->pop()
+			Glue = 0
+			Prev = 0
+			Space = false
+			return typeid<ELSE_COLON>
+		}
+
+		if ( after_operand() ) {
+			# [a :b] is two elements, and the : of function f() :x end starts the
+			# body.
+			if ( Prev != 7 && ! ( Space && After == 0 && T->Separator != 0 ) ) {
+				T->Bound = false
+				Glue = 0
+				Prev = 0
+				Space = false
+				return typeid<RANGE_COLON>
+			}
+		}
+		elsif ( Prev != 3 && After == 2 ) {
+			operand( 1 )
+			return typeid<op_name>
+		}
+
+		operand( 3 )
+		return typeid<QUOTE_COLON>
+	}
+
+	# The type of a comma.
+	int comma()
+	{
+		T: mode = top()
+
+		# The macro before it has no arguments.
+		if ( Prev == 5 ) {
+			Modes->pop()
+			T = Modes->top
+		}
+
+		Prev = 8
+		Space = false
+		T->Bound = false
+
+		if ( T->Head == 2 ) {
+			T->Head = 1
+			return typeid<FOR_COMMA>
+		}
+
+		if ( T->Head == 3 )
+			return typeid<COMMA>
+		if ( T->Head == 4 )
+			return typeid<IMPORT_COMMA>
+
+		if ( T->Kind == 1 || T->Kind == 4 )
+			return typeid<TUPLE_COMMA>
+
+		if ( T->Kind == 3 ) {
+			T->Kind = 2
+			T->Newlines = false
+			T->Separator = 0
+		}
+		return typeid<COMMA>
+	}
+
+	# The type of an opening bracket. Suffix is its type right after an operand,
+	# as in f(x).
+	int bracket( Suffix: int, Plain: int )
+	{
+		if ( ! Space ) {
+			if ( Prev == 5 ) {
+				Modes->pop()
+				Glue = 0
+				return Suffix
+			}
+
+			if ( after_operand() && ! ( Prev == 2 && Suffix == typeid<CALL_OPEN> ) ) {
+				Glue = 0
+				return Suffix
+			}
+		}
+
+		operand( 0 )
+		return Plain
+	}
+
+	# A keyword that starts a block, up to its end. Next is what Prev is after it.
+	int block( Type: int, Next: int )
+	{
+		operand( Next )
+		open_block( false )
+		return Type
+	}
+
+	# The same, for a block that can have docstrings in it.
+	int doc_block( Type: int, Next: int )
+	{
+		operand( Next )
+		open_block( true )
+		return Type
+	}
+
+	# A keyword that starts another part of a block.
+	int part( Type: int, Next: int )
+	{
+		close_to_block()
+		Glue = 0
+		Prev = Next
+		Space = false
+		return Type
+	}
+
+	# These three have a meaning of their own in brackets.
+	int keyword_for()
+	{
+		T: mode = top()
+		if ( T->Generator && ( Prev == 5 || after_operand() ) ) {
+			T = close_macros()
+			if ( T->Kind == 3 ) {
+				T->Kind = 2
+				T->Newlines = false
+				T->Separator = 0
+			}
+			T->Head = 1
+			Glue = 0
+			Prev = 0
+			Space = false
+			return typeid<GEN_FOR>
+		}
+
+		block( 0, 0 )
+		Modes->top->Head = 1
+		return typeid<FOR>
+	}
+
+	int keyword_if()
+	{
+		T: mode = top()
+		if ( after_operand() && T->Kind == 2 ) {
+			T->Head = 0
+			Glue = 0
+			Prev = 0
+			Space = false
+			return typeid<GEN_IF>
+		}
+		return block( typeid<IF>, 0 )
+	}
+
+	int keyword_end()
+	{
+		T: mode = top()
+		if ( T->Index ) {
+			operand( 1 )
+			return typeid<INDEX_END>
+		}
+
+		close_to_block()
+		if ( Modes->length > 1 )
+			Modes->pop()
+		Glue = 0
+		Prev = 1
+		Space = false
+		return typeid<END>
+	}
+
+	# The type of a word that is no keyword. Right after a string macro's string,
+	# it is the macro's suffix, as a number can be.
+	int word()
+	{
+		if ( Prev == 6 && ! Space ) {
+			Glue = 0
+			Prev = 1
+			return typeid<string_suffix>
+		}
+		operand( 1 )
+		return typeid<id>
+	}
+
+	# The type of a number. Type is what it is anywhere else.
+	int number( Type: int )
+	{
+		if ( Prev == 6 && ! Space )
+			return word()
+		operand( 2 )
+		return Type
+	}
+
+	# The type of a word that is a keyword, at least in some places.
+	int keyword( Word: str )
+	{
+		T: mode = top()
+		if ( Prev == 3 || ( Prev == 6 && ! Space ) )
+			return word()
+
+		if ( Word == "end" )
+			return keyword_end()
+		if ( Word == "if" )
+			return keyword_if()
+		if ( Word == "for" )
+			return keyword_for()
+
+		if ( Word == "in" || Word == "isa" || Word == "where" ) {
+			if ( ! after_operand() ) {
+				operand( 1 )
+				return typeid<id>
+			}
+			if ( Word == "in" )
+				return equals( typeid<IN> )
+			if ( Word == "isa" )
+				return operator( Word, typeid<op_compare>, 0 )
+			Glue = 0
+			Prev = 0
+			Space = false
+			T->Bound = true
+			return typeid<WHERE>
+		}
+
+		if ( Word == "true" || Word == "false" ) {
+			operand( 1 )
+			return typeid<boolean>
+		}
+
+		if ( Word == "return" ) {
+			operand( 10 )
+			return typeid<RETURN>
+		}
+
+		if ( Word == "function" || Word == "macro" ) {
+			block( 0, 0 )
+			Modes->top->Signature = true
+			if ( Word == "macro" )
+				return typeid<MACRO>
+			return typeid<FUNCTION>
+		}
+
+		if ( Word == "else" )
+			return part( typeid<ELSE>, 4 )
+		if ( Word == "elseif" )
+			return part( typeid<ELSEIF>, 0 )
+
+		if ( Word == "begin" ) {
+			if ( T->Index ) {
+				operand( 1 )
+				return typeid<INDEX_BEGIN>
+			}
+			return doc_block( typeid<BEGIN>, 4 )
+		}
+
+		if ( Word == "let" ) {
+			block( 0, 4 )
+			Modes->top->Head = 3
+			return typeid<LET>
+		}
+
+		if ( Word == "do" ) {
+			Glue = 0
+			Prev = 4
+			Space = false
+			open_block( false )
+			Modes->top->Head = 3
+			return typeid<DO>
+		}
+
+		if ( Word == "const" ) {
+			operand( 0 )
+			return typeid<CONST>
+		}
+		if ( Word == "local" ) {
+			operand( 0 )
+			return typeid<LOCAL>
+		}
+		if ( Word == "global" ) {
+			operand( 0 )
+			return typeid<GLOBAL>
+		}
+
+		if ( Word == "struct" )
+			return doc_block( typeid<STRUCT>, 0 )
+		if ( Word == "while" )
+			return block( typeid<WHILE>, 0 )
+		if ( Word == "try" )
+			return block( typeid<TRY>, 4 )
+		if ( Word == "catch" )
+			return part( typeid<CATCH>, 4 )
+		if ( Word == "finally" )
+			return part( typeid<FINALLY>, 4 )
+		if ( Word == "quote" )
+			return doc_block( typeid<QUOTE>, 4 )
+		if ( Word == "module" )
+			return doc_block( typeid<MODULE>, 0 )
+		if ( Word == "baremodule" )
+			return doc_block( typeid<BAREMODULE>, 0 )
+
+		operand( 1 )
+		if ( Word == "break" )
+			return typeid<BREAK>
+		if ( Word == "continue" )
+			return typeid<CONTINUE>
+
+		T->Head = 4
+		if ( Word == "import" )
+			return typeid<IMPORT>
+		if ( Word == "using" )
+			return typeid<USING>
+		return typeid<EXPORT>
+	}
+
+	#
+	# Precedence, from the loosest to the tightest.
+	#
+
+	# These take all that they can on their right.
+	right LAMBDA, ELSE_COLON, RETURN, CONST, LOCAL, GLOBAL, macro_name
+	right MACRO_SPACE
+
+	# A return takes the operand after it, if there is one.
+	nonassoc
+		id, op_name, integer, float, boolean, character, command, string_prefix,
+		STRING_OPEN, STRING3_OPEN, PAREN_OPEN, SQUARE_OPEN, BRACE_OPEN, DOLLAR, QUOTE_COLON,
+		INDEX_BEGIN, INDEX_END, BREAK, CONTINUE, op_prefix, op_root, BEGIN, QUOTE, IF, WHILE,
+		FOR, LET, TRY, FUNCTION, MACRO, MUTABLE, STRUCT, ABSTRACT, PRIMITIVE, MODULE,
+		BAREMODULE, IMPORT, USING, EXPORT, PUBLIC
+
+	right EQUALS, op_assign
+	left TUPLE_COMMA, TRAILING_COMMA
+	right op_pair
+	right COND
+	right op_arrow
+	right op_or
+	right op_and
+	left op_compare, SUBTYPE, IN
+	right op_pipe_left
+	left op_pipe_right
+	left SPLAT
+	right RANGE_COLON, op_range
+	left op_plus
+	left op_times
+	left op_rational
+	left op_shift
+	right PRE_SUBTYPE
+	left DECLARE, PRE_DECLARE, AMP
+	left WHERE
+
+	# On the right of a power, as in 2^3x, which is 2^(3x).
+	right op_power
+	left JUXTAPOSE
+
+	# Right after the name of a macro, these are always the call's.
+	nonassoc CALL_OPEN, INDEX_OPEN, CURLY_OPEN
+
+	#
+	# Characters.
+	#
+
+	rl utf8_rest / 0x80..0xBF /
+	rl utf8_char /
+		0xC2..0xDF utf8_rest |
+		0xE0..0xEF utf8_rest utf8_rest |
+		0xF0..0xF4 utf8_rest utf8_rest utf8_rest
+	/
+
+	rl uni_operator /
+		uni_assign | uni_arrow | uni_compare | uni_dots | uni_plus | uni_times | uni_power |
+		'∈' | '−' | '±' | '∓' | '⋆' | '¬' | '√' | '∛' | '∜'
+	/
+
+	# Every other character is taken as a letter. Julia has a list of those it
+	# allows.
+	rl letter / [a-zA-Z_] | ( utf8_char - uni_operator - uni_space ) /
+	rl word / letter ( letter | [0-9!] )* /
+
+	#
+	# Operators.
+	#
+
+	# What can follow an operator, for the ones that can be before an operand as
+	# well as between two. It isn't part of the token.
+	rl op_end / [ \t] | [ \t]* [\r\n),;\]}] | ' '+ '=' /
+
+	rl sign / '+' | '-' | '−' | '±' | '∓' /
+
+	rl ascii_plus / '++' | '|' /
+	rl ascii_times / '*' | '/' | '%' | '\\' /
+	rl ascii_shift / '<<' | '>>' | '>>>' /
+	rl ascii_compare /
+		'<' | '>' | '<=' | '>=' | '==' | '===' | '!=' | '!=='
+	/
+	rl ascii_arrow / '-->' | '<--' | '<-->' /
+	rl ascii_update /
+		'+' | '-' | '−' | '*' | '/' | '//' | '\\' | '^' | '%' | '|' | '&' | '÷' | '⊻' |
+		'<<' | '>>' | '>>>'
+	/
+
+	rl pat_plus      / '.'? ( ( ascii_plus | uni_plus ) uni_suffix* | sign uni_suffix+ ) /
+	rl pat_times     / '.'? ( ( ascii_times | uni_times ) uni_suffix* | '⋆' uni_suffix+ ) /
+	rl pat_compare   / '.'? ( ascii_compare | uni_compare ) uni_suffix* /
+	rl pat_arrow     / '.'? ( ascii_arrow | uni_arrow ) uni_suffix* /
+	rl pat_power     / '.'? ( '^' | uni_power ) uni_suffix* /
+	rl pat_shift     / '.'? ascii_shift uni_suffix* /
+	rl pat_rational  / '.'? '//' uni_suffix* /
+	rl pat_range     / '..' | '.'? uni_dots uni_suffix* /
+	rl pat_assign    / '.'? ( ascii_update '=' | uni_assign ) | '.=' | ':=' | '$=' /
+
+	rl any_operator /
+		pat_plus | pat_times | pat_compare | pat_arrow | pat_power | pat_shift | pat_rational |
+		pat_range | '.'? ( sign | '<:' | '>:' | '=>' | '<|' | '|>' | '∈' | '⋆' | '&' | '~' |
+		'!' | '¬' | '√' | '∛' | '∜' ) | '&&' | '||' | ':' | '::' | '->' | '$' | '...'
+	/
+
+	#
+	# Strings and numbers.
+	#
+
+	rl raw_text   / '"' ( [^"\\] | '\\' any )* '"' /
+	rl raw_text3  / '"""' ( [^\\] | '\\' any )* :>> '"""' /
+	rl raw_cmd    / '`' ( [^`\\] | '\\' any )* '`' /
+	rl raw_cmd3   / '```' ( [^\\] | '\\' any )* :>> '```' /
+
+	rl digits     / [0-9] ( '_'? [0-9] )* /
+	rl hex_digits / [0-9a-fA-F] ( '_'? [0-9a-fA-F] )* /
+	rl exponent   / [eEf] ( [+\-] | '−' )? [0-9]+ /
+
+	rl line_comment / '#' ( [^=\n] [^\n]* )? /
+
+	rl reserved /
+		'baremodule' | 'begin' | 'break' | 'catch' | 'const' | 'continue' | 'do' | 'else' |
+		'elseif' | 'end' | 'export' | 'false' | 'finally' | 'for' | 'function' | 'global' |
+		'if' | 'import' | 'in' | 'isa' | 'let' | 'local' | 'macro' | 'module' | 'quote' |
+		'return' | 'struct' | 'true' | 'try' | 'using' | 'where' | 'while'
+	/
+
+	lex
+		#
+		# Tokens that only the actions make.
+		#
+
+		# The keywords.
+		token BAREMODULE //   token BEGIN //      token BREAK //      token CATCH //
+		token CONST //        token CONTINUE //   token DO //         token ELSE //
+		token ELSEIF //       token END //        token EXPORT //     token FINALLY //
+		token FOR //          token FUNCTION //   token GLOBAL //     token IF //
+		token IMPORT //       token IN //         token LET //        token LOCAL //
+		token MACRO //        token MODULE //     token QUOTE //      token RETURN //
+		token STRUCT //       token TRY //        token USING //      token WHERE //
+		token WHILE //        token boolean //
+
+		# The for and if of a generator, and the in or = of a for.
+		token GEN_FOR //      token GEN_IF //     token FOR_IN //
+
+		# The begin and end of an index.
+		token INDEX_BEGIN //  token INDEX_END //
+
+		# The brackets of f(x), a[i] and T{A}. The others are defined below.
+		token CALL_OPEN //    token INDEX_OPEN // token CURLY_OPEN //
+
+		# The meanings of a colon.
+		token QUOTE_COLON //  token RANGE_COLON // token ELSE_COLON //
+
+		# What separates the names of an import or an export.
+		token IMPORT_COMMA // token IMPORT_COLON // token IMPORT_AS //
+
+		# The commas of a for, of a tuple without parentheses, and all others.
+		token FOR_COMMA //    token TUPLE_COMMA // token COMMA //
+
+		# An operator before an operand. AMP is & and PRE_DECLARE is ::.
+		token op_prefix //    token AMP //        token PRE_SUBTYPE //
+		token PRE_DECLARE //
+
+		# The <: or >: of a where, and others.
+		token BOUND //        token SUBTYPE //
+
+		# An operator that is used as a name.
+		token op_name //
+
+		# These stand for the space between the elements of a matrix's row,
+		# between the arguments of a macro, and after a docstring on the same
+		# line, and for the multiplication of 2x. They have no text, as the space
+		# itself is ignored.
+		token ROW_SPACE //    token MACRO_SPACE // token JUXTAPOSE //
+		token DOC_SPACE //
+
+		token string_suffix //
+
+		#
+		# Space and comments.
+		#
+
+		token ws //
+
+		token space_
+			/ ( [ \t\r\v\f] | uni_space )+ | line_comment /
+			{
+				Space = true
+				input->push_ignore( make_token( typeid<ws>, input->pull( match_length ) ) )
+			}
+
+		token block_comment
+			/ '#=' /
+			{
+				Space = true
+				parse_stop Comment: nested_comment( this input )[]
+				input->push_ignore( Comment )
+			}
+
+		token newline
+			/ '\n' /
+			{
+				Type: int = line_end( false )
+				if ( Type == typeid<newline> )
+					input->push( make_token( Type, input->pull( 1 ) ) )
+				else
+					input->push_ignore( make_token( Type, input->pull( 1 ) ) )
+			}
+
+		# A newline in square brackets that ends no row.
+		token newline_in_row
+			/ '\n' ( [ \t\r\n] | '#' ( [^=\n] [^\n]* )? '\n' )*
+				( [,\]}] | 'for' [^a-zA-Z0-9_!] ) /
+			{
+				Type: int = line_end( true )
+				if ( Type == typeid<newline> )
+					input->push( make_token( Type, input->pull( 1 ) ) )
+				else
+					input->push_ignore( make_token( Type, input->pull( 1 ) ) )
+			}
+
+		# A string before an end isn't a docstring.
+		token newline_end
+			/ '\n' [ \t]* 'end' /
+			{
+				Type: int = line_end( false )
+				if ( Type == typeid<newline> )
+					input->push( make_token( Type, input->pull( 1 ) ) )
+				else
+					input->push_ignore( make_token( Type, input->pull( 1 ) ) )
+			}
+
+		# The newline between a docstring and what it documents. After the first
+		# argument of @doc, it goes before the second.
+		token DOC_NEWLINE
+			/ '\n' [ \t]* ( word | [^ \t\r\n#;,)\]}] ) /
+			{
+				T: mode = top()
+				Doc: int = 0
+				if ( Prev == 9 )
+					Doc = typeid<DOC_NEWLINE>
+				elsif ( T->DocArgs == 2 && after_operand() ) {
+					Doc = typeid<MACRO_SPACE>
+					T->DocArgs = 3
+					T->Separator = 0
+				}
+
+				Type: int = typeid<newline>
+				if ( Doc != typeid<MACRO_SPACE> )
+					Type = line_end( false )
+
+				if ( Doc != 0 ) {
+					Prev = 10
+					input->push( make_token( Doc, input->pull( 1 ) ) )
+				}
+				elsif ( Type == typeid<newline> )
+					input->push( make_token( Type, input->pull( 1 ) ) )
+				else
+					input->push_ignore( make_token( Type, input->pull( 1 ) ) )
+			}
+
+		token SEMI
+			/ ';' /
+			{
+				T: mode = close_macros()
+				T->Head = 0
+				T->Signature = false
+				T->Bound = false
+				Prev = 4
+				Space = false
+				input->push( make_token( typeid<SEMI>, input->pull( 1 ) ) )
+			}
+
+		#
+		# Names and keywords.
+		#
+
+		token reserved_word
+			/ reserved /
+			{
+				Type: int = keyword( match_text )
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		# The ! of != isn't part of a name, and a string after a keyword isn't
+		# a string macro.
+		token reserved_not_equal
+			/ reserved '!=' /
+			{
+				Word: str = input->pull( match_length - 2 )
+				Type: int = keyword( Word )
+				input->push( make_token( Type, Word ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token reserved_string
+			/ reserved ["`] /
+			{
+				Word: str = input->pull( match_length - 1 )
+				Type: int = keyword( Word )
+				input->push( make_token( Type, Word ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token as_
+			/ 'as' /
+			{
+				T: mode = top()
+				Type: int = typeid<IMPORT_AS>
+				Glue = 0
+				if ( T->Head != 4 )
+					Type = word()
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token id
+			/ word /
+			{
+				Type: int = word()
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token id_not_equal
+			/ word '!=' /
+			{
+				Type: int = word()
+				input->push( make_token( Type, input->pull( match_length - 2 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token id_var
+			/ 'var' raw_text /
+			{
+				operand( 1 )
+				input->push( make_token( typeid<id>, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		# These words are keywords only before certain others.
+		token MUTABLE
+			/ 'mutable' [ \t]+ 'struct' /
+			{
+				operand( 0 )
+				input->push( make_token( typeid<MUTABLE>, input->pull( 7 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token ABSTRACT
+			/ 'abstract' [ \t]+ 'type' /
+			{
+				operand( 0 )
+				input->push( make_token( typeid<ABSTRACT>, input->pull( 8 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token PRIMITIVE
+			/ 'primitive' [ \t]+ 'type' /
+			{
+				operand( 0 )
+				input->push( make_token( typeid<PRIMITIVE>, input->pull( 9 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token PUBLIC
+			/ 'public' [ \t]+ ( letter | uni_operator | '@' ) /
+			{
+				T: mode = top()
+				Type: int = typeid<id>
+				if ( T->Kind == 1 && Prev == 4 ) {
+					T->Head = 4
+					Type = typeid<PUBLIC>
+				}
+				operand( 1 )
+				input->push( make_token( Type, input->pull( 6 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token OUTER
+			/ 'outer' [ \t]+ ( letter+ | '(' ) /
+			{
+				T: mode = top()
+				Suffix: str = match_text.suffix( match_length - 3 )
+				if ( T->Head == 1 && ( Prev == 0 || Prev == 8 ) &&
+						Suffix != " in" && Suffix != "\tin" )
+				{
+					Space = false
+					input->push( make_token( typeid<OUTER>, input->pull( 5 ) ) )
+				}
+				else {
+					Type: int = word()
+					input->push( make_token( Type, input->pull( 5 ) ) )
+					if ( Glue )
+						input->push( make_token( Glue, "" ) )
+				}
+			}
+
+		# The arguments of the call are scanned as such until a bracket right
+		# after the name shows that there are none.
+		token macro_name
+			/ '@' ( word ( '.' word )* | '.'+ | 'var' raw_text | any_operator ) /
+			{
+				operand( 5 )
+				open_macro( match_text )
+				input->push( make_token( typeid<macro_name>, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		#
+		# Numbers.
+		#
+
+		token integer
+			/ digits | '0x' hex_digits | '0b' [01] ( '_'? [01] )* | '0o' [0-7] ( '_'? [0-7] )* /
+			{
+				Type: int = number( typeid<integer> )
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				if ( Glue && Glue != typeid<JUXTAPOSE> )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		# The dots of 1..2 aren't part of the number.
+		token integer_dots
+			/ digits '..' /
+			{
+				operand( 2 )
+				input->push( make_token( typeid<integer>, input->pull( match_length - 2 ) ) )
+				if ( Glue && Glue != typeid<JUXTAPOSE> )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token float
+			/	digits '.' digits? exponent? |
+				'.' digits exponent? |
+				digits exponent |
+				'0x' ( hex_digits ( '.' hex_digits? )? | '.' hex_digits )
+					[pP] ( [+\-] | '−' )? digits /
+			{
+				Type: int = number( typeid<float> )
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				if ( Glue && Glue != typeid<JUXTAPOSE> )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		#
+		# Strings and characters. The text of a string is scanned by the
+		# regions below.
+		#
+
+		token STRING_OPEN
+			/ '"' /
+			{
+				open_string()
+				input->push( make_token( typeid<STRING_OPEN>, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token STRING3_OPEN
+			/ '"""' /
+			{
+				open_string()
+				input->push( make_token( typeid<STRING3_OPEN>, input->pull( 3 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token command
+			/ raw_cmd | raw_cmd3 /
+			{
+				operand( 1 )
+				input->push( make_token( typeid<command>, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		# The name of a string macro, such as the r of r"[a-z]".
+		token string_prefix
+			/ word ["`] /
+			{
+				operand( 1 )
+				input->push( make_token( typeid<string_prefix>,
+						input->pull( match_length - 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token ADJOINT
+			/ "'" uni_suffix* /
+			{
+				Prev = 1
+				Space = false
+				input->push( make_token( typeid<ADJOINT>, input->pull( match_length ) ) )
+			}
+
+		token character
+			/ "'" ( [^\\\n] | '\\' [^\n] [^'\n]* | utf8_char uni_suffix* ) "'" /
+			{
+				# In a'b' neither quote starts a character.
+				if ( ! Space && after_operand() ) {
+					Prev = 1
+					input->push( make_token( typeid<ADJOINT>, input->pull( 1 ) ) )
+				}
+				else {
+					operand( 1 )
+					input->push( make_token( typeid<character>, input->pull( match_length ) ) )
+					if ( Glue )
+						input->push( make_token( Glue, "" ) )
+				}
+			}
+
+		#
+		# Brackets and other punctuation.
+		#
+
+		token PAREN_OPEN
+			/ '(' /
+			{
+				Type: int = bracket( typeid<CALL_OPEN>, typeid<PAREN_OPEN> )
+				open_group()
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token DOT_CALL_OPEN
+			/ '.(' /
+			{
+				open_group()
+				Space = false
+				input->push( make_token( typeid<DOT_CALL_OPEN>, input->pull( 2 ) ) )
+			}
+
+		token PAREN_CLOSE
+			/ ')' /
+			{
+				close_bracket()
+				if ( Modes->top->Signature )
+					Prev = 7
+				input->push( make_token( typeid<PAREN_CLOSE>, input->pull( 1 ) ) )
+			}
+
+		token SQUARE_OPEN
+			/ '[' /
+			{
+				Type: int = bracket( typeid<INDEX_OPEN>, typeid<SQUARE_OPEN> )
+				open_square( typeid<ROW_SPACE>, Type == typeid<INDEX_OPEN> )
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token SQUARE_CLOSE
+			/ ']' /
+			{
+				close_bracket()
+				input->push( make_token( typeid<SQUARE_CLOSE>, input->pull( 1 ) ) )
+			}
+
+		token BRACE_OPEN
+			/ '{' /
+			{
+				Type: int = bracket( typeid<CURLY_OPEN>, typeid<BRACE_OPEN> )
+				if ( Type == typeid<CURLY_OPEN> )
+					open_group()
+				else {
+					# In T where {A <: B} <: C, the last is no bound.
+					T: mode = top()
+					T->Bound = false
+					open_square( typeid<ROW_SPACE>, false )
+				}
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token BRACE_CLOSE
+			/ '}' /
+			{
+				close_bracket()
+				input->push( make_token( typeid<BRACE_CLOSE>, input->pull( 1 ) ) )
+			}
+
+		token comma_
+			/ ',' /
+			{
+				Type: int = comma()
+				input->push( make_token( Type, input->pull( 1 ) ) )
+			}
+
+		# The comma of x, = y.
+		token TRAILING_COMMA
+			/ ',' [ \t]* '=' [^=>] /
+			{
+				comma()
+				input->push( make_token( typeid<TRAILING_COMMA>, input->pull( 1 ) ) )
+			}
+
+		token DOT
+			/ '.' /
+			{
+				Type: int = typeid<op_name>
+				Glue = 0
+				if ( after_operand() ) {
+					Type = typeid<DOT>
+					Prev = 3
+					Space = false
+				}
+				else
+					operand( 1 )
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token colon_
+			/ ':' op_end? /
+			{
+				look_after( match_text )
+				Type: int = colon()
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token DOLLAR
+			/ '$' op_end? /
+			{
+				look_after( match_text )
+				Type: int = typeid<DOLLAR>
+				if ( After == 0 )
+					operand( 0 )
+				else
+					Type = operator( match_text, 0, 0 )
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token COND
+			/ '?' /
+			{
+				Type: int = typeid<COND>
+				if ( Prev == 3 ) {
+					operand( 1 )
+					Type = typeid<op_name>
+				}
+				else {
+					open_cond()
+					Space = false
+				}
+				input->push( make_token( Type, input->pull( 1 ) ) )
+			}
+
+		#
+		# Operators that can be before an operand.
+		#
+
+		token sign_
+			/ '.'? sign op_end? /
+			{
+				Type: int = operator( match_text, typeid<op_plus>, typeid<op_prefix> )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token star_
+			/ '.'? '⋆' op_end? /
+			{
+				Type: int = operator( match_text, typeid<op_times>, typeid<op_prefix> )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token amp_
+			/ '&' op_end? /
+			{
+				Type: int = operator( match_text, typeid<op_times>, typeid<AMP> )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token tilde_
+			/ '.'? '~' op_end? /
+			{
+				Type: int = operator( match_text, typeid<op_assign>, typeid<op_prefix> )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token not_
+			/ '.'? ( '!' | '¬' ) op_end? /
+			{
+				Type: int = operator( match_text, 0, typeid<op_prefix> )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_root
+			/ '.'? ( '√' | '∛' | '∜' ) op_end? /
+			{
+				Type: int = operator( match_text, 0, typeid<op_root> )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token DECLARE
+			/ '::' op_end? /
+			{
+				look_after( match_text )
+				if ( after_operand() )
+					After = 1
+				Type: int = typeid<DECLARE>
+				if ( after_operand() ) {
+					Prev = 0
+					Space = false
+					Glue = 0
+				}
+				else
+					Type = operator( match_text, 0, typeid<PRE_DECLARE> )
+				input->push( make_token( Type, input->pull( 2 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token subtype_
+			/ ( '<:' | '>:' ) op_end? /
+			{
+				Type: int = subtype( match_text )
+				input->push( make_token( Type, input->pull( 2 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		# A call of the operator, unless it is between operands.
+		token subtype_call
+			/ ( '<:' | '>:' ) '(' /
+			{
+				Type: int = typeid<op_name>
+				if ( after_operand() )
+					Type = subtype( match_text )
+				else
+					operand( 1 )
+				input->push( make_token( Type, input->pull( 2 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		#
+		# Operators that can only be between operands.
+		#
+
+		token EQUALS
+			/ '=' /
+			{
+				Type: int = equals( typeid<EQUALS> )
+				input->push( make_token( Type, input->pull( 1 ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token element_
+			/ '∈' /
+			{
+				Type: int = equals( typeid<IN> )
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token LAMBDA
+			/ '->' /
+			{
+				Type: int = operator( match_text, typeid<LAMBDA>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_assign
+			/ pat_assign /
+			{
+				Type: int = operator( match_text, typeid<op_assign>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_pair
+			/ '.'? '=>' /
+			{
+				Type: int = operator( match_text, typeid<op_pair>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_arrow
+			/ pat_arrow /
+			{
+				Type: int = operator( match_text, typeid<op_arrow>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_or
+			/ '.'? '||' /
+			{
+				Type: int = operator( match_text, typeid<op_or>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_and
+			/ '.'? '&&' /
+			{
+				Type: int = operator( match_text, typeid<op_and>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_compare
+			/ pat_compare | '.<:' | '.>:' | '.∈' /
+			{
+				Type: int = operator( match_text, typeid<op_compare>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_pipe_left
+			/ '.'? '<|' uni_suffix* /
+			{
+				Type: int = operator( match_text, typeid<op_pipe_left>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_pipe_right
+			/ '.'? '|>' uni_suffix* /
+			{
+				Type: int = operator( match_text, typeid<op_pipe_right>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_range
+			/ pat_range /
+			{
+				Type: int = operator( match_text, typeid<op_range>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		# What comes after this isn't its operand.
+		token SPLAT
+			/ '...' /
+			{
+				Type: int = operator( match_text, typeid<SPLAT>, 0 )
+				Prev = 1
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_plus
+			/ pat_plus /
+			{
+				Type: int = operator( match_text, typeid<op_plus>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_times
+			/ pat_times | '.&' /
+			{
+				Type: int = operator( match_text, typeid<op_times>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_rational
+			/ pat_rational /
+			{
+				Type: int = operator( match_text, typeid<op_rational>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_shift
+			/ pat_shift /
+			{
+				Type: int = operator( match_text, typeid<op_shift>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+
+		token op_power
+			/ pat_power /
+			{
+				Type: int = operator( match_text, typeid<op_power>, 0 )
+				input->push( make_token( Type, input->pull( Length ) ) )
+				if ( Glue )
+					input->push( make_token( Glue, "" ) )
+			}
+	end
+
+	# The type of abstract type and primitive type.
+	lex
+		token TYPE
+			/ 'type' /
+			{
+				open_block( false )
+				Prev = 0
+				Space = false
+				input->push( make_token( typeid<TYPE>, input->pull( 4 ) ) )
+			}
+		ignore / [ \t]+ /
+	end
+
+	#
+	# Comments. They nest.
+	#
+
+	lex
+		token COMMENT_OPEN / '#=' /
+		token COMMENT_CLOSE / '=#' /
+		token comment_text / [^#=]+ | any /
+	end
+
+	def comment_item
+		[comment_text]
+	|	[nested_comment]
+
+	def nested_comment
+		[COMMENT_OPEN comment_item* COMMENT_CLOSE]
+
+	#
+	# Strings.
+	#
+
+	# The text of "...".
+	lex
+		token STRING_CLOSE
+			/ '"' /
+			{
+				close_string()
+				input->push( make_token( typeid<STRING_CLOSE>, input->pull( 1 ) ) )
+			}
+
+		token string_text / ( [^"\\$] | '\\' any )+ /
+		token string_var / '$' word /
+
+		token STRING_EXPR
+			/ '$(' /
+			{
+				open_group()
+				Space = false
+				input->push( make_token( typeid<STRING_EXPR>, input->pull( 2 ) ) )
+			}
+	end
+
+	# The text of """...""".
+	lex
+		token STRING3_CLOSE
+			/ '"""' /
+			{
+				close_string()
+				input->push( make_token( typeid<STRING3_CLOSE>, input->pull( 3 ) ) )
+			}
+
+		token string3_text / ( [^"\\$] | '\\' any )+ | '"' /
+		token string3_var / '$' word /
+
+		token STRING3_EXPR
+			/ '$(' /
+			{
+				open_group()
+				Space = false
+				input->push( make_token( typeid<STRING3_EXPR>, input->pull( 2 ) ) )
+			}
+	end
+
+	# What follows the name of a string macro. No $ in it is special.
+	lex
+		token raw_string
+			/ raw_text | raw_text3 | raw_cmd | raw_cmd3 /
+			{
+				Prev = 6
+				Space = false
+				input->push( make_token( typeid<raw_string>, input->pull( match_length ) ) )
+			}
+	end
+
+	def string_item
+		[string_text]
+	|	[string_var]
+	|	[STRING_EXPR arg PAREN_CLOSE]
+
+	def string3_item
+		[string3_text]
+	|	[string3_var]
+	|	[STRING3_EXPR arg PAREN_CLOSE]
+
+	def string
+		[STRING_OPEN string_item<* STRING_CLOSE]
+	|	[STRING3_OPEN string3_item<* STRING3_CLOSE]
+
+	def string_macro
+		[string_prefix raw_string]
+	|	[string_prefix raw_string string_suffix]
+
+	#
+	# Names.
+	#
+
+	def name
+		[id]
+	|	[op_name]
+	|	[interpolation]
+
+	# $x and $(x), in quoted code.
+	def interpolation
+		[DOLLAR atom]
+
+	#
+	# Brackets.
+	#
+
+	# An argument of a call, or an element of a tuple or an array.
+	def arg
+		[expr]
+	|	[generator]
+
+	def arg_seq
+		[arg_seq COMMA arg]
+	|	[arg]
+
+	def arg_list
+		[arg_seq]
+	|	[arg_seq COMMA]
+
+	# Arguments after a semicolon, which are keyword arguments in most places.
+	def params
+		[SEMI arg_list?]
+
+	def args
+		[arg_list? params*]
+
+	def generator
+		[expr gen_for<+]
+
+	def gen_for
+		[GEN_FOR for_specs]
+	|	[GEN_FOR for_specs GEN_IF expr]
+
+	def paren
+		[PAREN_OPEN PAREN_CLOSE]                              :Empty
+	|	[PAREN_OPEN arg PAREN_CLOSE]                          :Group
+	|	[PAREN_OPEN arg COMMA arg_list? params* PAREN_CLOSE]  :Tuple
+	|	[PAREN_OPEN params+ PAREN_CLOSE]                      :Named
+	|	[PAREN_OPEN arg params+ PAREN_CLOSE]                  :Block
+
+	# The inside of square brackets, and of braces that don't follow a name.
+	def elements
+		[]                                 :Empty
+	|	[arg]                              :Single
+	|	[arg COMMA arg_list? params*]      :Vector
+	|	[expr row_element+ row_next*]      :Rows
+	|	[expr row_next+]                   :Column
+	|	[separator row_next*]              :NoRows
+
+	def row
+		[expr row_element*]
+
+	def row_element
+		[ROW_SPACE expr]
+
+	# Semicolons or newlines next to each other have no rows between them.
+	def row_next
+		[separator row?]
+
+	def square
+		[SQUARE_OPEN elements SQUARE_CLOSE]
+
+	def braces
+		[BRACE_OPEN elements BRACE_CLOSE]
+
+	#
+	# Calls and other suffixes.
+	#
+
+	def atom
+		[name]
+	|	[integer]
+	|	[float]
+	|	[boolean]
+	|	[character]
+	|	[string]
+	|	[command]
+	|	[string_macro]
+	|	[macro_call]
+	|	[quote]
+	|	[paren]
+	|	[square]
+	|	[braces]
+	|	[compound]
+	|	[BREAK]
+	|	[CONTINUE]
+	|	[INDEX_BEGIN]
+	|	[INDEX_END]
+
+	# :x and :(x)
+	def quote
+		[QUOTE_COLON atom]
+
+	# What a dot can have after it.
+	def field
+		[name]
+	|	[quote]
+	|	[string_macro]
+	|	[macro_call]
+
+	def call
+		[atom]                                         :Atom
+	|	[call CALL_OPEN args PAREN_CLOSE do_block?]    :Call
+	|	[call DOT_CALL_OPEN args PAREN_CLOSE]          :DotCall
+	|	[call INDEX_OPEN elements SQUARE_CLOSE]        :Index
+	|	[call CURLY_OPEN args BRACE_CLOSE]             :Curly
+	|	[call DOT field]                               :Field
+	|	[call ADJOINT]                                 :Adjoint
+
+	def do_block
+		[DO do_args block END]
+	|	[DO next_block END]
+
+	def do_args
+		[do_args COMMA expr]
+	|	[expr]
+
+	# A macro call that ends at its closing bracket, or has no arguments. The
+	# others are in open, below.
+	def macro_call
+		[macro_name CALL_OPEN args PAREN_CLOSE do_block?]  :Call
+	|	[macro_name INDEX_OPEN elements SQUARE_CLOSE]      :Index
+	|	[macro_name CURLY_OPEN args BRACE_CLOSE]           :Curly
+	|	[macro_name]                                       :Bare
+
+	#
+	# Expressions.
+	#
+
+	def decl
+		[call]
+	|	[decl DECLARE decl_type]
+	|	[PRE_DECLARE decl_type]
+	|	[AMP decl_type]
+
+	def decl_type
+		[call]
+	|	[decl_type WHERE type_var]
+
+	# The type variable of a where, or all of them in braces.
+	def type_var
+		[call]
+	|	[call BOUND call]
+	|	[call BOUND call BOUND call]
+
+	def factor
+		[decl op_power product]
+	|	[decl]
+
+	def unary
+		[op_prefix unary]
+	|	[op_root unary]
+	|	[factor]
+
+	# 2x, and (a)b
+	def product
+		[product JUXTAPOSE factor]
+	|	[product JUXTAPOSE op_root unary]
+	|	[unary]
+
+	# An expression that ends with a macro's arguments. Those take all that they
+	# can, so nothing binds to the right of this.
+	def open
+		[open_macro]               :Macro
+	|	[PRE_DECLARE open_macro]   :PreDeclare
+	|	[decl DECLARE open_macro]  :Declare
+	|	[AMP open_macro]           :Amp
+	|	[decl op_power open]       :Power
+	|	[op_prefix open]           :Prefix
+	|	[op_root open]             :Root
+
+	def open_macro
+		[macro_name macro_args]              :Macro
+	|	[call DOT macro_name macro_args]     :Field
+	|	[QUOTE_COLON macro_name macro_args]  :Quote
+
+	def macro_args
+		[macro_args MACRO_SPACE expr]
+	|	[macro_args MACRO_SPACE bare_tuple]
+	|	[macro_args MACRO_SPACE bare_assign]
+	|	[MACRO_SPACE expr]
+	|	[MACRO_SPACE bare_tuple]
+	|	[MACRO_SPACE bare_assign]
+
+	# A tuple without parentheses. This isn't an expression: it can only be a
+	# statement, or a side of an assignment, or an argument of a macro or of a
+	# keyword such as return.
+	def bare_tuple
+		[expr TUPLE_COMMA expr]
+	|	[bare_tuple TUPLE_COMMA expr]
+	|	[expr TRAILING_COMMA]
+	|	[bare_tuple TRAILING_COMMA]
+
+	# An assignment with such a tuple in it. The others are in expr.
+	def bare_assign
+		[bare_tuple EQUALS expr]           :Assign
+	|	[bare_tuple EQUALS bare_tuple]     :AssignTuple
+	|	[bare_tuple EQUALS bare_assign]    :AssignAssign
+	|	[expr EQUALS bare_tuple]           :ExprAssignTuple
+	|	[expr EQUALS bare_assign]          :ExprAssignAssign
+	|	[bare_tuple op_assign expr]        :Update
+	|	[bare_tuple op_assign bare_tuple]  :UpdateTuple
+	|	[bare_tuple op_assign bare_assign] :UpdateAssign
+	|	[expr op_assign bare_tuple]        :ExprUpdateTuple
+	|	[expr op_assign bare_assign]       :ExprUpdateAssign
+
+	def expr
+		[expr EQUALS expr]                         :Assign
+	|	[expr op_assign expr]                      :Update
+	|	[expr op_pair expr]                        :Pair
+	|	[expr COND expr ELSE_COLON expr]           :Cond
+	|	[expr op_arrow expr]                       :Arrow
+	|	[expr op_or expr]                          :Or
+	|	[expr op_and expr]                         :And
+	|	[expr op_compare expr]                     :Compare
+	|	[expr SUBTYPE expr]                        :Subtype
+	|	[expr IN expr]                             :In
+	|	[expr op_pipe_left expr]                   :PipeLeft
+	|	[expr op_pipe_right expr]                  :PipeRight
+	|	[expr SPLAT]                               :Splat
+	|	[expr RANGE_COLON expr RANGE_COLON expr]   :StepRange
+	|	[expr RANGE_COLON expr]                    :Range
+	|	[expr op_range expr]                       :OpRange
+	|	[expr op_plus expr]                        :Plus
+	|	[expr op_times expr]                       :Times
+	|	[expr op_rational expr]                    :Rational
+	|	[expr op_shift expr]                       :Shift
+	|	[PRE_SUBTYPE expr]                         :PreSubtype
+	|	[expr WHERE type_var]                      :Where
+	|	[decl LAMBDA expr]                         :Lambda
+	|	[RETURN]                                   :ReturnNothing
+	|	[RETURN expr]                              :Return
+	|	[RETURN bare_tuple]                        :ReturnTuple
+	|	[RETURN bare_assign]                       :ReturnAssign
+	|	[CONST expr]                               :Const
+	|	[CONST bare_tuple]                         :ConstTuple
+	|	[CONST bare_assign]                        :ConstAssign
+	|	[LOCAL expr]                               :Local
+	|	[LOCAL bare_tuple]                         :LocalTuple
+	|	[LOCAL bare_assign]                        :LocalAssign
+	|	[GLOBAL expr]                              :Global
+	|	[GLOBAL bare_tuple]                        :GlobalTuple
+	|	[GLOBAL bare_assign]                       :GlobalAssign
+	|	[import]                                   :Import
+	|	[open]                                     :Open
+	|	[product JUXTAPOSE open]                   :Juxtapose
+	|	[product]                                  :Product
+
+	#
+	# Statements.
+	#
+
+	def statement
+		[expr]
+	|	[bare_tuple]
+	|	[bare_assign]
+	|	[docstring expr]
+	|	[docstring bare_tuple]
+	|	[docstring bare_assign]
+
+	def docstring
+		[string DOC_NEWLINE]
+	|	[string DOC_SPACE]
+
+	def separator
+		[newline]
+	|	[SEMI]
+
+	def block
+		[statement? next_statement<*]
+
+	# A block that starts with a separator, if it has anything in it.
+	def next_block
+		[next_statement<*]
+
+	def next_statement
+		[separator statement?]
+
+	#
+	# Compound expressions, which have an end.
+	#
+
+	def compound
+		[BEGIN block END]                                :Begin
+	|	[QUOTE block END]                                :Quote
+	|	[if_expr]                                        :If
+	|	[WHILE expr block END]                           :While
+	|	[FOR for_specs block END]                        :For
+	|	[LET let_list next_block END]                    :LetVars
+	|	[LET next_block END]                             :Let
+	|	[try_expr]                                       :Try
+	|	[FUNCTION signature block END]                   :Function
+	|	[MACRO signature block END]                      :Macro
+	|	[MUTABLE STRUCT type_head block END]             :MutableStruct
+	|	[STRUCT type_head block END]                     :Struct
+	|	[ABSTRACT TYPE type_head separator* END]         :Abstract
+	|	[primitive]                                      :Primitive
+	|	[MODULE name block END]                          :Module
+	|	[BAREMODULE name block END]                      :BareModule
+
+	def primitive
+		[PRIMITIVE TYPE type_head separator* expr separator* END]
+
+	def if_expr
+		[IF expr block elseif_part* else_part? END]
+
+	def elseif_part
+		[ELSEIF expr block]
+
+	def else_part
+		[ELSE block]
+
+	def for_specs
+		[for_specs FOR_COMMA for_spec]
+	|	[for_spec]
+
+	def for_spec
+		[expr FOR_IN expr]
+	|	[OUTER expr FOR_IN expr]
+
+	def let_list
+		[let_list COMMA expr]
+	|	[expr]
+
+	def try_expr
+		[TRY block catch_part else_part? finally_part? END]
+	|	[TRY block finally_part catch_part? END]
+
+	def catch_part
+		[CATCH name block]
+	|	[CATCH next_block]
+
+	def finally_part
+		[FINALLY block]
+
+	def signature
+		[call]
+	|	[call DECLARE call]
+	|	[signature WHERE type_var]
+
+	def type_head
+		[call]
+	|	[call SUBTYPE call]
+
+	#
+	# Imports and exports. Their names are scanned by a region of their own, since
+	# an operator can be a name in them, and dots are separate from what follows.
+	#
+
+	lex
+		token IMPORT_DOLLAR
+			/ '$' /
+			{
+				Prev = 0
+				Space = false
+				input->push( make_token( typeid<IMPORT_DOLLAR>, input->pull( 1 ) ) )
+			}
+
+		token import_dots
+			/ '.'+ /
+			{
+				Prev = 1
+				Space = false
+				input->push( make_token( typeid<import_dots>, input->pull( match_length ) ) )
+			}
+
+		token import_name
+			/ ( word | '@' word | 'var' raw_text | '@var' raw_text | any_operator |
+				'(' ':'? any_operator ')' | ':' ( word | any_operator ) |
+				':(' any_operator ')' ) / -ni
+			{
+				Prev = 1
+				Space = false
+				input->push( make_token( typeid<import_name>, input->pull( match_length ) ) )
+			}
+
+		ignore / ( [ \t\r\n] | uni_space )+ /
+		ignore / line_comment /
+	end
+
+	def import
+		[IMPORT import_paths]
+	|	[IMPORT import_path IMPORT_COLON import_paths]
+	|	[USING import_paths]
+	|	[USING import_path IMPORT_COLON import_paths]
+	|	[EXPORT export_names]
+	|	[PUBLIC export_names]
+
+	def import_paths
+		[import_paths IMPORT_COMMA import_item]
+	|	[import_item]
+
+	def import_item
+		[import_path]
+	|	[import_path IMPORT_AS import_part]
+
+	def import_path
+		[import_dots import_part import_rest*]
+	|	[import_part import_rest*]
+
+	def import_rest
+		[DOT import_part]
+
+	def import_part
+		[import_name]
+	|	[IMPORT_DOLLAR atom]
+
+	def export_names
+		[export_names IMPORT_COMMA export_name]
+	|	[export_name]
+
+	def export_name
+		[import_part]
+	|	[import_dots]
+
+	#
+	# The program.
+	#
+
+	def program
+		[top_statement? next_top_statement<*]
+
+	def top_statement
+		[statement] commit
+
+	def next_top_statement
+		[separator top_statement?] commit
+end

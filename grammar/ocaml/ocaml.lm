@@ -1,0 +1,1657 @@
+#
+# OCaml, as the 5.4 compiler reads it.
+#
+# There are three types to parse:
+#
+#   implementation   a .ml file
+#   interface        a .mli file
+#   script           a file for the toplevel, which can also have directives
+#
+# The defs follow the compiler's parser.mly. Where that uses yacc precedence,
+# this has a def for each level, so an expression's tree shows how its
+# operators group.
+#
+# The parser never has to back up, and a syntax error is reported as soon as it
+# is read. The precedence statements at the end of the file settle every choice
+# that the defs leave open, so a new def that can end where the parser could
+# also go on may need a place there.
+#
+# This takes a few things that the compiler refuses while it parses:
+#
+#   s.[i] <- c              strings can't be changed
+#   let exception p = e     as an item, a pattern that only a match can have
+#
+# One thing it doesn't read as the compiler does is an operator or an attribute
+# after a tuple whose last item has a label and whose first doesn't. In
+# "a, ~b:c + d" the compiler takes the whole tuple as the operand of the +.
+# Here that is a syntax error, or after then, else and the like, the + goes with
+# the expression around the tuple. With parentheses, "(a, ~b:c) + d", it is the
+# same in both. A :: or an attribute after such a tuple in a pattern is a syntax
+# error here too.
+#
+# Give the parser its input whole. Token actions read comments and quoted
+# strings from it with parse_stop.
+#
+
+#
+# Lexical analysis
+#
+
+rl blank / [ \t\f] /
+rl newline / '\r'* '\n' /
+
+# The letters outside ASCII that identifiers can have. They can be written as
+# one character, or as an ASCII letter with a combining mark after it.
+rl lower_utf8 /
+	0xC3 ( 0x9F .. 0xB6 | 0xB8 .. 0xBF ) |
+	0xC5 ( 0x93 | 0xA1 | 0xBE )
+/
+rl upper_utf8 /
+	0xC3 ( 0x80 .. 0x96 | 0x98 .. 0x9E ) |
+	0xC5 ( 0x92 | 0xA0 | 0xB8 | 0xBD ) |
+	0xE1 0xBA 0x9E
+/
+rl combining_mark / 0xCC 0x80 .. 0xBF /
+
+rl lower_char / [a-z_] | lower_utf8 /
+rl upper_char / [A-Z] | upper_utf8 /
+rl ident_char / lower_char | upper_char | combining_mark | [0-9'] /
+
+rl lower_ident / lower_char ident_char* /
+rl attr_ident / ( lower_char | upper_char ) ident_char* /
+rl attr_path / attr_ident ( '.' attr_ident )* ( blank | newline )* /
+
+# The NAME in {NAME|...|NAME}.
+rl quote_name / ( lower_char | combining_mark )* /
+
+rl string_literal / '"' ( [^"\\] | '\\' any )* '"' /
+
+rl char_escape /
+	'\\' ( [\\'"ntbr ] | [0-9]{3} | 'o' [0-7]{3} | 'x' [0-9a-fA-F]{2} )
+/
+rl char_literal / "'" ( [^\\'\r\n] | newline | char_escape ) "'" /
+
+rl symbol_char / [!$%&*+\-./:<=>?@^|~] /
+rl dot_symbol_char / [!$%&*+\-/:=>?@^|] /
+rl keyword_symbol_char / [$&*+\-/<=>@^|] /
+
+#
+# Quoted strings: {|...|} and {NAME|...|NAME}, and the same as an extension,
+# {%ext|...|} and {%ext NAME|...|NAME}. The string ends at the first |NAME}.
+#
+rl quoted_start / '{' ( '%' '%'? attr_path )? quote_name '|' /
+rl quoted_end / '|' quote_name '}' /
+
+namespace quoted
+	lex
+		token open_ext / '{%' '%'? attr_path /
+		token name / ( lower_char | combining_mark )+ /
+		literal `{ `|
+	end
+
+	def open
+		[`{ Name: name? `|]
+	|	[open_ext Name: name? `|]
+
+	lex
+		# Up to and including the next | or |NAME}.
+		token text / [^|]* ( '|' | quoted_end ) /
+	end
+
+	def piece
+		[text]
+
+	# Start is the start of a quoted string, up to its first | or any |NAME}.
+	# Read what is left of the string. Returns nil if it doesn't end, and has
+	# then taken what there is of it off the input.
+	str rest( In: _input, Start: str )
+	{
+		parse_stop Open: open[ Start ]
+		End: str = '|' + $Open.Name + '}'
+
+		Rest: str = ''
+		Last: str = Start
+		while Last.length < End.length ||
+				Last.suffix( Last.length - End.length ) != End
+		{
+			# At the end of the input parse_stop can give an empty tree.
+			parse_stop Piece: piece( In )[]
+			if !Piece || $Piece == ''
+				return nil
+
+			Last = $Piece
+			Rest = Rest + Last
+		}
+		return Rest
+	}
+end
+
+#
+# Comments nest. A string or a character in one is read as such, so it can hold
+# a comment's start or end.
+#
+namespace comments
+	rl word / [a-zA-Z_] [a-zA-Z_0-9']* /
+
+	lex
+		literal `(* `*)
+		token quoted_open / quoted_start /
+		token other /
+			string_literal | char_literal | "'" | '{' | '(' | '*' |
+			( word | [^a-zA-Z_"'{(*] )+
+		/
+	end
+
+	def piece
+		[`(*] :Start
+	|	[`*)] :End
+	|	[quoted_open] :Quoted
+	|	[other]
+
+	# Read a comment. Returns nil if it doesn't end, and has then taken what
+	# there is of it off the input.
+	str take( In: _input )
+	{
+		Text: str = ''
+		Depth: int = 0
+		while true {
+			# At the end of the input parse_stop can give an empty tree.
+			parse_stop Piece: piece( In )[]
+			if !Piece || $Piece == ''
+				return nil
+
+			Text = Text + $Piece
+			switch Piece
+			case Start
+				Depth = Depth + 1
+			case End
+				Depth = Depth - 1
+			case Quoted {
+				Rest: str = quoted::rest( In, $Piece )
+				if !Rest
+					return nil
+				Text = Text + Rest
+			}
+
+			if Depth == 0
+				return Text
+		}
+	}
+end
+
+# The first line of a script. In a region of its own, since #! can also start
+# an operator.
+token shebang / '#!' [^\n]* '\n' /
+
+lex
+	literal
+		`and         `else        `include      `nonrec   `try
+		`as          `end         `inherit      `object   `type
+		`assert      `exception   `initializer  `of       `val
+		`begin       `external    `lazy         `open     `virtual
+		`class       `false       `let          `or       `when
+		`constraint  `for         `match        `private  `while
+		`do          `fun         `method       `rec      `with
+		`done        `function    `module       `sig
+		`downto      `functor     `mutable      `struct
+		`effect      `if          `new          `then
+		`in          `to          `true
+
+	# Operators that are keywords.
+	literal `land `lor `lxor `mod `lsl `lsr `asr
+
+	literal
+		`( `) `{ `} `[ `[| `[< `[> `] `{< `>}
+		`[@ `[@@ `[@@@ `[% `[%%
+		`, `. `.. `: `:: `:= `:> `; `;; `-> `<- `_ `' `` `#
+		`| `|| `& `&& `= `< `> `! `~ `?
+		`+ `+. `+= `- `-. `* `%
+
+	# |]. A literal can't have a square bracket after its first character.
+	token array_close / '|]' /
+
+	# With \# before it, a keyword is an ordinary name.
+	token lident / '\\#'? lower_ident /
+	token uident / upper_char ident_char* /
+
+	# ~name: and ?name:
+	token label / '~' '\\#'? lower_ident ':' /
+	token opt_label / '?' '\\#'? lower_ident ':' /
+
+	rl integer /
+		[0-9] [0-9_]* |
+		'0' [xX] [0-9a-fA-F] [0-9a-fA-F_]* |
+		'0' [oO] [0-7] [0-7_]* |
+		'0' [bB] [0-1] [0-1_]*
+	/
+	rl float /
+		[0-9] [0-9_]* ( '.' [0-9_]* )?
+			( [eE] [+\-]? [0-9] [0-9_]* )? |
+		'0' [xX] [0-9a-fA-F] [0-9a-fA-F_]* ( '.' [0-9a-fA-F_]* )?
+			( [pP] [+\-]? [0-9] [0-9_]* )?
+	/
+
+	# A letter after a number is a suffix, such as the L in 1L. The compiler
+	# knows l, L and n, and leaves the others to extensions.
+	token int_lit / integer [g-zG-Z]? /
+	token float_lit / float [g-zG-Z]? /
+
+	# Such as 0b12 and 1abc. The grammar has no place for one, so that it is a
+	# parse error, not a number and then something else.
+	token invalid_number / float ident_char+ /
+
+	token char_lit / char_literal /
+	token string_lit / string_literal /
+
+	# A quoted string is matched up to the first |NAME}. When that isn't the
+	# NAME it starts with, the action reads on. The token then has no location.
+	token quoted_string / '{' quote_name '|' any* :>> quoted_end /
+	{
+		input->pull( match_length )
+		Rest: str = quoted::rest( input, match_text )
+		if !Rest
+			input->push( make_token( typeid<unterminated>, match_text ) )
+		else {
+			String: quoted_string = make_token( typeid<quoted_string>, match_text )
+			if Rest != ''
+				String.data = match_text + Rest
+			input->push( String )
+		}
+	}
+
+	token quoted_ext / '{%' attr_path quote_name '|' any* :>> quoted_end /
+	{
+		input->pull( match_length )
+		Rest: str = quoted::rest( input, match_text )
+		if !Rest
+			input->push( make_token( typeid<unterminated>, match_text ) )
+		else {
+			String: quoted_ext = make_token( typeid<quoted_ext>, match_text )
+			if Rest != ''
+				String.data = match_text + Rest
+			input->push( String )
+		}
+	}
+
+	token quoted_item_ext / '{%%' attr_path quote_name '|' any* :>> quoted_end /
+	{
+		input->pull( match_length )
+		Rest: str = quoted::rest( input, match_text )
+		if !Rest
+			input->push( make_token( typeid<unterminated>, match_text ) )
+		else {
+			String: quoted_item_ext = make_token( typeid<quoted_item_ext>, match_text )
+			if Rest != ''
+				String.data = match_text + Rest
+			input->push( String )
+		}
+	}
+
+	# A quoted string or a comment that doesn't end. The grammar has no place for
+	# one, so that it is a parse error.
+	token unterminated / quoted_start /
+
+	# The operators that a program can define. The start of one gives its
+	# level. != is the one that its first character puts in the wrong place.
+	token infix_op0 / [=<>|&$] symbol_char* | '!=' /
+	token infix_op1 / [@^] symbol_char* /
+	token infix_op2 / [+\-] symbol_char* /
+	token infix_op4 / '**' symbol_char* /
+	token infix_op3 / [*\/%] symbol_char* /
+	token prefix_op / [!~?] ( symbol_char | '#' )+ /
+	token hash_op / '#' ( symbol_char | '#' )+ /
+	token dot_op / '.' dot_symbol_char symbol_char* /
+	token let_op / 'let' keyword_symbol_char dot_symbol_char* /
+	token and_op / 'and' keyword_symbol_char dot_symbol_char* /
+
+	ignore / ( blank | newline )+ /
+
+	# Loop over these with with_ignore() to find the comments of a tree.
+	# Documentation comments are comments too. They have no location.
+	ignore comment //
+
+	token comment_start / '(*' /
+	{
+		Text: str = comments::take( input )
+		if Text
+			input->push_ignore( make_token( typeid<comment>, Text ) )
+		else
+			input->push( make_token( typeid<unterminated>, match_text ) )
+	}
+
+	# A line directive.
+	ignore line_directive /
+		'#' [ \t]* [0-9]+ [ \t]* '"' [^"\r\n]* '"' [^\r\n]* newline
+	/
+end
+
+#
+# Files
+#
+
+def implementation
+	[structure]
+
+def interface
+	[signature]
+
+def script
+	[shebang? phrases]
+
+# An expression can only be the first phrase, or follow a ;;.
+def phrases
+	[structure_expr phrase_tail]
+|	[phrase_tail]
+
+def phrase_tail
+	[`;; phrases]
+|	[structure_item phrase_tail]
+|	[directive phrase_tail]
+|	[]
+
+def directive
+	[`# ident directive_arg?]
+
+def directive_arg
+	[string]
+|	[int_lit]
+|	[ident_path]
+|	[`true]
+|	[`false]
+
+#
+# Names
+#
+
+def ident
+	[lident]
+|	[uident]
+
+# The path of a module, M.N
+def mod_path
+	[uident]
+|	[mod_path `. uident]
+
+# The path of a module in a type, which can apply functors, F(X).N
+def mod_type_path
+	[uident]
+|	[mod_type_path `. uident]
+|	[mod_type_path `( mod_type_path `)]
+
+def ident_path
+	[ident]
+|	[mod_path `. ident]
+
+def value_name
+	[lident]
+|	[`( operator `)]
+
+def value_path
+	[value_name]
+|	[mod_path `. value_name]
+
+# The path of a record's field or a class.
+def lident_path
+	[lident]
+|	[mod_path `. lident]
+
+# The path of a type, a class type or a module type.
+def type_path
+	[lident]
+|	[mod_type_path `. lident]
+
+def module_type_path
+	[ident]
+|	[mod_type_path `. ident]
+
+def constr_path
+	[mod_path]
+|	[mod_path `. `( `:: `)]
+|	[builtin_constr]
+
+def builtin_constr
+	[`( `:: `)]
+|	[`( `)]
+|	[`[ `]]
+|	[`true]
+|	[`false]
+
+# The tag of a polymorphic variant.
+def tag
+	[`` ident]
+
+def operator
+	[`!]
+|	[prefix_op]
+|	[hash_op]
+|	[let_op]
+|	[and_op]
+|	[rel_op]
+|	[infix_op1]
+|	[add_op]
+|	[mul_op]
+|	[pow_op]
+|	[disj_op]
+|	[conj_op]
+|	[`:=]
+|	[index_op]
+|	[index_op `<-]
+
+def index_op
+	[dot_op `( index_rest? `)]
+|	[dot_op `[ index_rest? `]]
+|	[dot_op `{ index_rest? `}]
+
+def index_rest
+	[`; `..]
+
+#
+# Literals
+#
+
+def string
+	[string_lit]
+|	[quoted_string]
+
+def constant
+	[int_lit]
+|	[float_lit]
+|	[char_lit]
+|	[string]
+
+def signed_constant
+	[constant]
+|	[`- int_lit]
+|	[`- float_lit]
+|	[`+ int_lit]
+|	[`+ float_lit]
+
+#
+# Attributes and extensions
+#
+
+def attr_name
+	[ident]
+|	[`and]         | [`as]        | [`assert]   | [`begin]    | [`class]
+|	[`constraint]  | [`do]        | [`done]     | [`downto]   | [`effect]
+|	[`else]        | [`end]       | [`external] | [`false]    | [`for]
+|	[`exception]   | [`fun]       | [`function] | [`functor]  | [`if]
+|	[`in]          | [`include]   | [`inherit]  | [`lazy]     | [`let]
+|	[`initializer] | [`match]     | [`method]   | [`module]   | [`mutable]
+|	[`new]         | [`nonrec]    | [`object]   | [`of]       | [`open]
+|	[`or]          | [`private]   | [`rec]      | [`sig]      | [`struct]
+|	[`then]        | [`to]        | [`true]     | [`try]      | [`type]
+|	[`val]         | [`virtual]   | [`when]     | [`while]    | [`with]
+|	[`land]        | [`lor]       | [`lxor]     | [`mod]
+|	[`lsl]         | [`lsr]       | [`asr]
+
+def attr_id
+	[attr_name `. attr_id]
+|	[attr_name]
+
+def payload
+	[structure]
+|	[`: signature]
+|	[`: core_type]
+|	[`? pattern]
+|	[`? pattern `when seq_expr]
+
+def attribute
+	[`[@ attr_id payload `]]
+
+# An attribute of a whole item.
+def item_attribute
+	[`[@@ attr_id payload `]]
+
+# An attribute on its own, as an item.
+def floating_attribute
+	[`[@@@ attr_id payload `]]
+
+def extension
+	[`[% attr_id payload `]]
+|	[quoted_ext]
+
+def item_extension
+	[`[%% attr_id payload `]]
+|	[quoted_item_ext]
+
+# The %ext after a keyword, as in let%ext.
+def keyword_ext
+	[`% attr_id]
+
+def ext_attributes
+	[keyword_ext? attribute*]
+
+#
+# Expressions, from the loosest operators to the tightest
+#
+# let, fun, function, match, try and if can be the last operand of any operator
+# without parentheses, and take in all that follows. So they are down with the
+# operands, in expr_unary. "1 + if a then b else c + 2" is 1 plus an if, whose
+# else has the c + 2.
+#
+
+def seq_expr
+	[expr `; seq_expr]
+|	[expr `; keyword_ext seq_expr]
+|	[expr `;]
+|	[expr]
+
+def expr
+	[expr_tuple `:= expr]
+|	[expr_tuple]
+
+def expr_tuple
+	[expr_or `, tuple_items]
+|	[expr_or]
+
+# The items with labels are first, so that in "a, ~b, c" the ~b is an item of
+# the one tuple, and doesn't start a labeled_tuple.
+def tuple_items
+	[labeled_item `, tuple_items]
+|	[labeled_item]
+|	[expr_or `, tuple_items]
+|	[expr_or]
+
+# A tuple whose first item has a label can be an operand, as a let can.
+def labeled_tuple
+	[labeled_item `, tuple_items]
+
+# An item with a label is ~x:1 or ~x.
+def labeled_item
+	[label simple_expr]
+|	[`~ lident]
+|	[`~ `( lident type_constraint `)]
+
+def disj_op
+	[`||]
+|	[`or]
+
+def expr_or
+	[expr_and disj_op expr_or]
+|	[expr_and]
+
+def conj_op
+	[`&&]
+|	[`&]
+
+def expr_and
+	[expr_rel conj_op expr_and]
+|	[expr_rel]
+
+def rel_op
+	[infix_op0]
+|	[`=]
+|	[`<]
+|	[`>]
+
+def expr_rel
+	[expr_rel rel_op expr_concat]
+|	[expr_concat]
+
+def expr_concat
+	[expr_attr infix_op1 expr_concat]
+|	[expr_attr]
+
+# An attribute is of all to its left, down to operators looser than ::. In
+# "a = b + c [@x]" it is of b + c.
+def expr_attr
+	[expr_cons]
+|	[attr_expr_cons]
+
+def attr_expr
+	[expr_attr attribute]
+
+# The operand to the left of any operator can have an attribute, though the
+# operators here are tighter: "a + b [@x] * c" is "((a + b) [@x]) * c". These
+# are the levels from expr_cons on, for an expression that starts that way.
+def attr_expr_cons
+	[attr_expr_add `:: expr_cons]
+|	[attr_expr_add]
+
+def attr_expr_add
+	[attr_expr_add add_op expr_mul]
+|	[attr_expr_mul]
+
+def attr_expr_mul
+	[attr_expr_mul mul_op expr_pow]
+|	[attr_expr_pow]
+
+def attr_expr_pow
+	[attr_expr pow_op expr_pow]
+|	[attr_expr]
+
+def expr_cons
+	[expr_add `:: expr_cons]
+|	[expr_add]
+
+def add_op
+	[infix_op2]
+|	[`+]
+|	[`+.]
+|	[`+=]
+|	[`-]
+|	[`-.]
+
+def expr_add
+	[expr_add add_op expr_mul]
+|	[expr_mul]
+
+def mul_op
+	[infix_op3]
+|	[`*]
+|	[`%]
+|	[`mod]
+|	[`land]
+|	[`lor]
+|	[`lxor]
+
+def expr_mul
+	[expr_mul mul_op expr_pow]
+|	[expr_pow]
+
+def pow_op
+	[infix_op4]
+|	[`lsl]
+|	[`lsr]
+|	[`asr]
+
+def expr_pow
+	[expr_unary pow_op expr_pow]
+|	[expr_unary]
+
+def sign
+	[`-]
+|	[`-.]
+|	[`+]
+|	[`+.]
+
+def expr_unary
+	[sign expr_unary]
+|	[let_expr]
+|	[fun_expr]
+|	[function_expr]
+|	[match_expr]
+|	[try_expr]
+|	[if_expr]
+|	[set_expr]
+|	[while_expr]
+|	[for_expr]
+|	[labeled_tuple]
+|	[expr_app]
+
+def let_expr
+	[let_bindings `in seq_expr]
+|	[let_op let_op_binding and_op_binding* `in seq_expr]
+|	[`let `module ext_attributes module_name module_binding_body `in seq_expr]
+|	[`let `exception ext_attributes constr_decl `in seq_expr]
+|	[`let open_start ext_attributes module_expr `in seq_expr]
+
+def fun_expr
+	[`fun ext_attributes fun_param+ `-> seq_expr]
+|	[`fun ext_attributes fun_param+ `: atomic_type `-> seq_expr]
+
+def function_expr
+	[`function ext_attributes match_cases]
+
+def match_expr
+	[`match ext_attributes seq_expr `with match_cases]
+
+def try_expr
+	[`try ext_attributes seq_expr `with match_cases]
+
+def match_cases
+	[`| match_case_list]
+|	[match_case_list]
+
+def match_case_list
+	[match_case `| match_case_list]
+|	[match_case]
+
+def match_case
+	[pattern `-> seq_expr]
+|	[pattern `when seq_expr `-> seq_expr]
+|	[pattern `-> `.]
+
+def if_expr
+	[`if ext_attributes seq_expr `then expr `else expr]
+|	[`if ext_attributes seq_expr `then expr]
+
+def set_expr
+	[lident `<- expr]
+|	[dot_expr accessor `<- expr]
+|	[simple_expr accessor `<- expr]
+
+def while_expr
+	[`while ext_attributes seq_expr `do seq_expr `done]
+
+def for_expr
+	[
+		`for ext_attributes pattern `= seq_expr direction seq_expr
+		`do seq_expr `done
+	]
+
+def direction
+	[`to]
+|	[`downto]
+
+def expr_app
+	[simple_expr argument+]
+|	[constr_path simple_expr]
+|	[tag simple_expr]
+|	[`assert ext_attributes simple_expr]
+|	[`lazy ext_attributes simple_expr]
+|	[simple_expr]
+
+def argument
+	[simple_expr]
+|	[label simple_expr]
+|	[`~ lident]
+|	[`~ `( lident type_constraint `)]
+|	[opt_label simple_expr]
+|	[`? lident]
+
+# "a ## b.c" is "a ## (b.c)", and "a#b.c" is "(a#b).c". So the operand to the
+# right of a hash_op is a dot_expr, and an accessor can follow either.
+def simple_expr
+	[simple_expr hash_op dot_expr]
+|	[simple_expr `# lident]
+|	[simple_expr accessor]
+|	[dot_expr]
+
+def dot_expr
+	[dot_expr accessor]
+|	[atom]
+
+def accessor
+	[`. lident_path]
+|	[`. `( seq_expr `)]
+|	[`. `[ seq_expr `]]
+|	[`. `{ seq_expr `}]
+|	[index]
+|	[`. mod_path index]
+
+def index
+	[dot_op `( expr_list `)]
+|	[dot_op `[ expr_list `]]
+|	[dot_op `{ expr_list `}]
+
+def atom
+	[value_path]
+|	[constant]
+|	[constr_path]
+|	[tag]
+|	[prefix_op atom]
+|	[`! atom]
+|	[`( seq_expr `)]
+|	[`( seq_expr type_constraint `)]
+|	[`begin ext_attributes seq_expr `end]
+|	[`begin ext_attributes `end]
+|	[`( `module ext_attributes module_expr `)]
+|	[`( `module ext_attributes module_expr `: module_type `)]
+|	[`new ext_attributes lident_path]
+|	[`object ext_attributes class_structure `end]
+|	[delimited_expr]
+|	[mod_path `. delimited_expr]
+|	[mod_path `. `[ `]]
+|	[mod_path `. `( `)]
+|	[mod_path `. `( seq_expr `)]
+|	[mod_path `. `( `module ext_attributes module_expr `: module_type `)]
+|	[extension]
+
+def delimited_expr
+	[`{ record_expr `}]
+|	[`[ expr_list `]]
+|	[`[| expr_list? array_close]
+|	[`{< object_expr_fields? `>}]
+
+def expr_list
+	[expr `; expr_list]
+|	[expr `;]
+|	[expr]
+
+# In "{ x = 1 }" the x is a field, not an expression. For that, the fields have
+# to be the first production.
+def record_expr
+	[record_expr_fields]
+|	[simple_expr `with record_expr_fields]
+
+def record_expr_fields
+	[record_expr_field `; record_expr_fields]
+|	[record_expr_field `;]
+|	[record_expr_field]
+
+def record_expr_field
+	[lident_path type_constraint? `= expr]
+|	[lident_path type_constraint?]
+
+def object_expr_fields
+	[object_expr_field `; object_expr_fields]
+|	[object_expr_field `;]
+|	[object_expr_field]
+
+def object_expr_field
+	[lident `= expr]
+|	[lident]
+
+def type_constraint
+	[`: core_type]
+|	[`: core_type `:> core_type]
+|	[`:> core_type]
+
+#
+# Bindings
+#
+
+# An extension's let can have a name alone, let%ext x, for let%ext x = x.
+def let_bindings
+	[let_start `rec`? let_binding and_binding*]
+|	[`let keyword_ext attribute* `rec`? ext_let_binding ext_and_binding*]
+
+def let_start
+	[`let attribute+]
+|	[`let]
+
+def let_binding
+	[let_binding_body item_attribute*]
+
+def and_binding
+	[`and attribute* let_binding]
+
+# The name alone has to come before the let_binding, whose pattern can be a name
+# too.
+def ext_let_binding
+	[value_name]
+|	[value_name item_attribute+]
+|	[let_binding]
+
+def ext_and_binding
+	[`and attribute* ext_let_binding]
+
+def let_op_binding
+	[let_binding_body]
+|	[value_name]
+
+def and_op_binding
+	[and_op let_op_binding]
+
+def let_binding_body
+	[value_name fun_param+ type_constraint? `= seq_expr]
+|	[simple_pattern type_constraint `= seq_expr]
+|	[simple_pattern `: type_var+ `. core_type `= seq_expr]
+|	[simple_pattern `: `type lident+ `. core_type `= seq_expr]
+|	[pattern `= seq_expr]
+
+def fun_param
+	[param]
+|	[`( `type lident+ `)]
+
+def param
+	[simple_pattern]
+|	[label simple_pattern]
+|	[`~ lident]
+|	[`~ `( lident type_annotation? `)]
+|	[opt_label lident]
+|	[opt_label `_]
+|	[opt_label `( pattern type_annotation? default_value? `)]
+|	[`? lident]
+|	[`? `( lident type_annotation? default_value? `)]
+
+def type_annotation
+	[`: core_type]
+
+def default_value
+	[`= seq_expr]
+
+#
+# Patterns
+#
+
+def pattern
+	[pattern `| pattern_tuple]
+|	[alias_pattern `, pattern_items]
+|	[alias_pattern `:: pattern_cons]
+|	[alias_pattern]
+|	[pattern_tuple]
+
+def alias_pattern
+	[pattern `as value_name]
+
+def pattern_tuple
+	[pattern_attr `, pattern_items]
+|	[`effect pattern_app `, simple_pattern]
+|	[pattern_attr]
+
+# As in tuple_items, those with labels are first. With .. at the end, the pattern
+# leaves out some of the tuple's labels.
+def pattern_items
+	[labeled_pattern `, pattern_items]
+|	[labeled_pattern]
+|	[pattern_attr `, pattern_items]
+|	[pattern_attr]
+|	[`..]
+
+def labeled_tuple_pattern
+	[labeled_pattern `, pattern_items]
+
+def labeled_pattern
+	[label simple_pattern]
+|	[`~ lident]
+|	[`~ `( lident type_annotation `)]
+
+def pattern_attr
+	[attr_pattern `:: pattern_cons]
+|	[attr_pattern]
+|	[pattern_cons]
+
+def attr_pattern
+	[pattern_attr attribute]
+
+def pattern_cons
+	[pattern_app `:: pattern_cons]
+|	[pattern_app]
+
+def pattern_app
+	[constr_path pattern_app]
+|	[constr_path `( `type lident+ `) simple_pattern]
+|	[tag pattern_app]
+|	[`lazy ext_attributes simple_pattern]
+|	[`exception ext_attributes pattern_app]
+|	[labeled_tuple_pattern]
+|	[simple_pattern]
+
+def simple_pattern
+	[value_name]
+|	[`_]
+|	[signed_constant]
+|	[signed_constant `.. signed_constant]
+|	[constr_path]
+|	[tag]
+|	[`# type_path]
+|	[`( pattern `)]
+|	[`( pattern `: core_type `)]
+|	[`( `module ext_attributes module_name `)]
+|	[`( `module ext_attributes module_name `: module_type `)]
+|	[delimited_pattern]
+|	[mod_path `. delimited_pattern]
+|	[mod_path `. `[ `]]
+|	[mod_path `. `( `)]
+|	[mod_path `. `( pattern `)]
+|	[extension]
+
+def delimited_pattern
+	[`{ record_pattern_fields `}]
+|	[`[ pattern_list `]]
+|	[`[| pattern_list? array_close]
+
+def pattern_list
+	[pattern `; pattern_list]
+|	[pattern `;]
+|	[pattern]
+
+def record_pattern_fields
+	[record_pattern_field `; record_pattern_fields]
+|	[record_pattern_field `; `_]
+|	[record_pattern_field `; `_ `;]
+|	[record_pattern_field `;]
+|	[record_pattern_field]
+
+def record_pattern_field
+	[lident_path type_annotation? `= pattern]
+|	[lident_path type_annotation?]
+
+#
+# Types
+#
+
+def core_type
+	[core_type attribute]
+|	[alias_type]
+
+# A type without attributes. After some types an attribute is not the type's.
+def alias_type
+	[alias_type `as type_var]
+|	[function_type]
+
+def function_type
+	[tuple_type `-> function_type]
+|	[labeled_arg_type `-> function_type]
+|	[opt_arg_type `-> function_type]
+|	[tuple_type]
+
+# x:int -> t. When the argument is a tuple, x:int * int -> t, it reads as a
+# tuple_type whose first item has the label, which it is up to the arrow.
+def labeled_arg_type
+	[lident `: atomic_type]
+
+def opt_arg_type
+	[opt_label tuple_type]
+|	[`? lident `: tuple_type]
+
+def tuple_type
+	[atomic_type `* tuple_type_items]
+|	[lident `: atomic_type `* tuple_type_items]
+|	[atomic_type]
+
+def tuple_type_items
+	[tuple_type_item `* tuple_type_items]
+|	[tuple_type_item]
+
+def tuple_type_item
+	[lident `: atomic_type]
+|	[atomic_type]
+
+def atomic_type
+	[type_path]
+|	[atomic_type type_path]
+|	[type_args type_path]
+|	[`# type_path]
+|	[atomic_type `# type_path]
+|	[type_args `# type_path]
+|	[type_var]
+|	[`_]
+|	[`( core_type `)]
+|	[`( `module ext_attributes module_type `)]
+|	[object_type]
+|	[variant_type]
+|	[mod_type_path `. `( core_type `)]
+|	[mod_type_path `. `( `module ext_attributes module_type `)]
+|	[mod_type_path `. variant_type]
+|	[extension]
+
+# The arguments of a type that has two or more.
+def type_args
+	[`( core_type `, core_types `)]
+
+def core_types
+	[core_type `, core_types]
+|	[core_type]
+
+def type_var
+	[`' ident]
+
+# A type that can start with a list of variables, 'a 'b. TYPE.
+def poly_type
+	[type_var+ `. alias_type]
+|	[alias_type]
+
+def object_type
+	[`< `>]
+|	[`< object_type_fields `>]
+
+def object_type_fields
+	[object_type_field `; object_type_fields]
+|	[object_type_field `;]
+|	[object_type_field]
+|	[`..]
+
+def object_type_field
+	[lident `: poly_type attribute*]
+|	[atomic_type]
+
+def variant_type
+	[`[ tag_type `]]
+|	[`[ `| row_types `]]
+|	[`[ row_type `| row_types `]]
+|	[`[> `]]
+|	[`[> row_types `]]
+|	[`[> `| row_types `]]
+|	[`[< row_types present_tags? `]]
+|	[`[< `| row_types present_tags? `]]
+
+def row_types
+	[row_type `| row_types]
+|	[row_type]
+
+def row_type
+	[tag_type]
+|	[core_type]
+
+def tag_type
+	[tag attribute*]
+|	[tag `of tag_arg_types attribute*]
+|	[tag `of `& tag_arg_types attribute*]
+
+def tag_arg_types
+	[alias_type `& tag_arg_types]
+|	[alias_type]
+
+def present_tags
+	[`> tag+]
+
+#
+# Type definitions
+#
+
+def type_decls
+	[`type ext_attributes type_decl and_type_decl*]
+|	[`type ext_attributes `nonrec type_decl and_type_decl*]
+
+def and_type_decl
+	[`and attribute* type_decl]
+
+def type_decl
+	[type_params lident type_kind constraint* item_attribute*]
+
+def type_params
+	[type_param]
+|	[`( type_param_list `)]
+|	[]
+
+def type_param_list
+	[type_param `, type_param_list]
+|	[type_param]
+
+def type_param
+	[variance? type_var attribute*]
+|	[variance? `_ attribute*]
+
+# + and - for variance, and ! for injectivity, in either order. Together they
+# are read as an operator.
+def variance
+	[`+]
+|	[`-]
+|	[`!]
+|	[infix_op2]
+|	[prefix_op]
+
+def type_kind
+	[`= type_definition]
+|	[]
+
+def type_definition
+	[core_type]
+|	[`private core_type]
+|	[type_repr]
+|	[`private type_repr]
+|	[core_type `= type_repr]
+|	[core_type `= `private type_repr]
+
+def type_repr
+	[constr_decls]
+|	[record_type]
+|	[`..]
+
+def constraint
+	[`constraint core_type `= core_type]
+
+def record_type
+	[`{ field_decls `}]
+
+def field_decls
+	[field_decl `; attribute* field_decls]
+|	[field_decl `; attribute*]
+|	[field_decl]
+
+def field_decl
+	[`mutable`? lident `: poly_type attribute*]
+
+def constr_decls
+	[`|]
+|	[`| constr_decl_list]
+|	[constr_decl_list]
+
+def constr_decl_list
+	[constr_decl `| constr_decl_list]
+|	[constr_decl]
+
+def constr_decl
+	[constr_name constr_args attribute*]
+
+def constr_name
+	[uident]
+|	[builtin_constr]
+
+def constr_args
+	[`of record_type]
+|	[`of constr_arg_type_list]
+|	[`: atomic_type]
+|	[`: record_type `-> atomic_type]
+|	[`: constr_arg_type_list `-> atomic_type]
+|	[`: type_var+ `. atomic_type]
+|	[`: type_var+ `. record_type `-> atomic_type]
+|	[`: type_var+ `. constr_arg_type_list `-> atomic_type]
+|	[]
+
+def constr_arg_type_list
+	[atomic_type `* constr_arg_type_list]
+|	[atomic_type]
+
+# type t += A
+def type_extension
+	[
+		`type ext_attributes type_params type_path `+= `private`?
+		extension_constrs item_attribute*
+	]
+
+def extension_constrs
+	[`| extension_constr_list]
+|	[extension_constr_list]
+
+def extension_constr_list
+	[extension_constr `| extension_constr_list]
+|	[extension_constr]
+
+def extension_constr
+	[constr_decl]
+|	[constr_name `= constr_path attribute*]
+
+#
+# Modules
+#
+
+def module_name
+	[uident]
+|	[`_]
+
+# With a ! after it, a keyword is for something that overrides another.
+def open_start
+	[`open `!]
+|	[`open]
+
+def functor_param
+	[`( `)]
+|	[`( module_name `: module_type `)]
+
+def module_expr
+	[`functor attribute* functor_param+ `-> module_expr]
+|	[module_app]
+
+def module_app
+	[module_app paren_module_expr]
+|	[module_app `( `)]
+|	[module_app attribute]
+|	[module_atom]
+
+def module_atom
+	[mod_path]
+|	[`struct attribute* structure `end]
+|	[paren_module_expr]
+|	[extension]
+
+def paren_module_expr
+	[`( module_expr `)]
+|	[`( module_expr `: module_type `)]
+|	[`( `val attribute* expr `)]
+|	[`( `val attribute* expr `: module_type `)]
+|	[`( `val attribute* expr `: module_type `:> module_type `)]
+|	[`( `val attribute* expr `:> module_type `)]
+
+def module_type
+	[`functor attribute* functor_param+ `-> module_type]
+|	[functor_param+ `-> module_type]
+|	[module_type_with `-> module_type]
+|	[module_type_with]
+
+def module_type_with
+	[module_type_with `with with_constraints]
+|	[module_type_with attribute]
+|	[module_type_atom]
+
+def module_type_atom
+	[module_type_path]
+|	[`sig attribute* signature `end]
+|	[`module `type `of attribute* module_expr]
+|	[`( module_type `)]
+|	[extension]
+
+def with_constraints
+	[with_constraint `and with_constraints]
+|	[with_constraint]
+
+def with_constraint
+	[`type type_params type_path `= alias_type constraint*]
+|	[`type type_params type_path `= `private alias_type constraint*]
+|	[`type type_params type_path `:= alias_type]
+|	[`module mod_path `= mod_type_path]
+|	[`module mod_path `:= mod_type_path]
+|	[`module `type module_type_path `= module_type]
+|	[`module `type module_type_path `:= module_type]
+
+#
+# Structures
+#
+
+# As for phrases, an expression can only be first, or follow a ;;.
+def structure
+	[structure_expr structure_tail]
+|	[structure_tail]
+
+def structure_tail
+	[`;; structure]
+|	[structure_item structure_tail]
+|	[]
+
+def structure_expr
+	[seq_expr item_attribute*]
+
+# The compiler rejects value_decl here once it has parsed it, but an extension
+# can use one, as in [%%ext val x : int].
+def structure_item
+	[let_bindings]
+|	[value_decl]
+|	[external_decl]
+|	[type_decls]
+|	[type_extension]
+|	[exception_def]
+|	[module_binding]
+|	[rec_module_bindings]
+|	[module_type_decl]
+|	[open_module]
+|	[include_module]
+|	[class_decls]
+|	[class_type_decls]
+|	[item_extension item_attribute*]
+|	[floating_attribute]
+
+def external_decl
+	[
+		`external ext_attributes value_name `: value_type `= string+
+		item_attribute*
+	]
+
+# The type of a value in a signature.
+def value_type
+	[type_var+ `. core_type]
+|	[core_type]
+
+def exception_def
+	[`exception ext_attributes extension_constr item_attribute*]
+
+def module_binding
+	[`module ext_attributes module_name module_binding_body item_attribute*]
+
+def module_binding_body
+	[functor_param module_binding_body]
+|	[`= module_expr]
+|	[`: module_type `= module_expr]
+
+def rec_module_bindings
+	[
+		`module ext_attributes `rec attribute* module_name module_binding_body
+		item_attribute* and_module_binding*
+	]
+
+def and_module_binding
+	[`and attribute* module_name module_binding_body item_attribute*]
+
+def module_type_decl
+	[`module `type ext_attributes ident item_attribute*]
+|	[`module `type ext_attributes ident `= module_type item_attribute*]
+
+def open_module
+	[open_start ext_attributes module_expr item_attribute*]
+
+def include_module
+	[`include ext_attributes module_expr item_attribute*]
+
+#
+# Signatures
+#
+
+def signature
+	[signature_element*]
+
+def signature_element
+	[signature_item]
+|	[`;;]
+
+def signature_item
+	[value_decl]
+|	[external_decl]
+|	[type_decls]
+|	[type_substs]
+|	[type_extension_decl]
+|	[exception_decl]
+|	[module_decl]
+|	[module_subst]
+|	[rec_module_decls]
+|	[module_type_decl]
+|	[module_type_subst]
+|	[open_decl]
+|	[include_decl]
+|	[class_descriptions]
+|	[class_type_decls]
+|	[item_extension item_attribute*]
+|	[floating_attribute]
+
+def value_decl
+	[`val ext_attributes value_name `: value_type item_attribute*]
+
+def type_substs
+	[`type ext_attributes type_subst and_type_subst*]
+
+def and_type_subst
+	[`and attribute* type_subst]
+
+def type_subst
+	[type_params lident `:= type_definition constraint* item_attribute*]
+
+# In a signature, what a type extension or an exception adds can't be another
+# name for something else.
+def type_extension_decl
+	[
+		`type ext_attributes type_params type_path `+= `private`?
+		new_constrs item_attribute*
+	]
+
+def new_constrs
+	[`| constr_decl_list]
+|	[constr_decl_list]
+
+def exception_decl
+	[`exception ext_attributes constr_decl item_attribute*]
+
+def module_decl
+	[`module ext_attributes module_name module_decl_body item_attribute*]
+|	[`module ext_attributes module_name `= mod_path item_attribute*]
+
+def module_decl_body
+	[functor_param module_decl_body]
+|	[`: module_type]
+
+def module_subst
+	[`module ext_attributes uident `:= mod_type_path item_attribute*]
+
+def rec_module_decls
+	[
+		`module ext_attributes `rec attribute* module_name `: module_type
+		item_attribute* and_module_decl*
+	]
+
+def and_module_decl
+	[`and attribute* module_name `: module_type item_attribute*]
+
+def module_type_subst
+	[`module `type ext_attributes ident `:= module_type item_attribute*]
+
+def open_decl
+	[open_start ext_attributes mod_type_path item_attribute*]
+
+def include_decl
+	[`include ext_attributes module_type item_attribute*]
+
+#
+# Classes
+#
+
+def class_params
+	[`[ type_param_list `]]
+
+def class_decls
+	[`class ext_attributes class_decl and_class_decl*]
+
+def and_class_decl
+	[`and attribute* class_decl]
+
+def class_decl
+	[`virtual`? class_params? lident class_binding_body item_attribute*]
+
+def class_binding_body
+	[param class_binding_body]
+|	[`= class_expr]
+|	[`: class_type `= class_expr]
+
+def class_expr
+	[`fun attribute* param+ `-> class_expr]
+|	[let_bindings `in class_expr]
+|	[`let open_start attribute* mod_path `in class_expr]
+|	[class_app]
+
+def class_app
+	[class_app attribute]
+|	[class_atom argument+]
+|	[class_atom]
+|	[extension]
+
+def class_atom
+	[lident_path]
+|	[`[ core_types `] lident_path]
+|	[`( class_expr `)]
+|	[`( class_expr `: class_type `)]
+|	[`object attribute* class_structure `end]
+
+def class_structure
+	[self_pattern? class_field*]
+
+def self_pattern
+	[`( pattern `)]
+|	[`( pattern `: core_type `)]
+
+def inherit_start
+	[`inherit `!]
+|	[`inherit]
+
+def val_start
+	[`val `!]
+|	[`val]
+
+def method_start
+	[`method `!]
+|	[`method]
+
+def class_field
+	[inherit_start attribute* class_expr as_name? item_attribute*]
+|	[val_start attribute* value_field item_attribute*]
+|	[method_start attribute* method_field item_attribute*]
+|	[`constraint attribute* core_type `= core_type item_attribute*]
+|	[`initializer attribute* seq_expr item_attribute*]
+|	[item_extension item_attribute*]
+|	[floating_attribute]
+
+def as_name
+	[`as lident]
+
+def value_field
+	[virtual_value lident `: core_type]
+|	[`mutable`? lident type_constraint? `= seq_expr]
+
+def virtual_value
+	[`virtual]
+|	[`virtual `mutable]
+|	[`mutable `virtual]
+
+def method_field
+	[virtual_method lident `: poly_type]
+|	[`private`? lident `: poly_type `= seq_expr]
+|	[`private`? lident `: `type lident+ `. core_type `= seq_expr]
+|	[`private`? lident `= seq_expr]
+|	[`private`? lident fun_param+ type_constraint? `= seq_expr]
+
+def virtual_method
+	[`virtual]
+|	[`virtual `private]
+|	[`private `virtual]
+
+# A name on its own, as in "class c : t", is a class_signature's. For that, it
+# has to be the first production.
+def class_type
+	[class_signature]
+|	[tuple_type `-> class_type]
+|	[labeled_arg_type `-> class_type]
+|	[opt_arg_type `-> class_type]
+
+def class_signature
+	[class_signature attribute]
+|	[type_path]
+|	[`[ core_types `] type_path]
+|	[`object attribute* class_sig_body `end]
+|	[`let open_start attribute* mod_path `in class_signature]
+|	[extension]
+
+def class_sig_body
+	[self_type? class_sig_field*]
+
+def self_type
+	[`( core_type `)]
+
+def class_sig_field
+	[`inherit attribute* class_signature item_attribute*]
+|	[`val attribute* value_flags lident `: core_type item_attribute*]
+|	[`method attribute* method_flags lident `: poly_type item_attribute*]
+|	[`constraint attribute* core_type `= core_type item_attribute*]
+|	[item_extension item_attribute*]
+|	[floating_attribute]
+
+def value_flags
+	[virtual_value]
+|	[`mutable]
+|	[]
+
+def method_flags
+	[virtual_method]
+|	[`private]
+|	[]
+
+def class_descriptions
+	[`class ext_attributes class_description and_class_description*]
+
+def and_class_description
+	[`and attribute* class_description]
+
+def class_description
+	[`virtual`? class_params? lident `: class_type item_attribute*]
+
+def class_type_decls
+	[`class `type ext_attributes class_type_decl and_class_type_decl*]
+
+def and_class_type_decl
+	[`and attribute* class_type_decl]
+
+def class_type_decl
+	[`virtual`? class_params? lident `= class_signature item_attribute*]
+
+#
+# Precedence
+#
+# Where the parser can go on with a def that it could also end, it goes on. That
+# is what makes the body of a let take in all that follows it, an else belong to
+# the nearest if, and C x a constructor with an argument.
+#
+# It takes two levels, one for what can end and a higher one for what can
+# follow. A production has the level of the last of its elements that has one,
+# so where it ends in a def, the def has the level. The defs are ones that can
+# end a construct that is open on its right.
+#
+
+left
+	atomic_type, attr_expr, attr_expr_add, attr_expr_mul, attr_pattern,
+	class_signature, constr_path, core_type, dot_expr, expr, expr_add,
+	expr_and, expr_attr, expr_mul, expr_or, expr_rel, expr_tuple, expr_unary,
+	extension, labeled_item, labeled_pattern, match_case, mod_path,
+	module_app, module_type_with, pattern_app, pattern_attr, simple_expr,
+	simple_pattern, tag, tuple_type, type_path, value_name, with_constraint
+
+# "a;" can end, and so can a keyword that has a longer form.
+right `;
+right `inherit , `let , `method , `open , `val
+
+right
+	`and , `else , `exception , `with , `| , `-> , `. , `: , `:: , `:= , `[@ ,
+	`, , `` , `# , `( , `{ , `[ , `[| , `{< , `[% , `! , `begin , `new ,
+	`object , `true , `false ,
+	`= , `< , `> , `|| , `or , `& , `&& , `+ , `+. , `+= , `- , `-. , `* , `% ,
+	`mod , `land , `lor , `lxor , `lsl , `lsr , `asr ,
+	infix_op0, infix_op1, infix_op2, infix_op3, infix_op4, prefix_op, hash_op,
+	dot_op, lident, uident, int_lit, float_lit, char_lit, string_lit,
+	quoted_string, quoted_ext

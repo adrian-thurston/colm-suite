@@ -1,0 +1,196 @@
+#
+# Reads OCaml on stdin, and prints each item of it, followed by how the parser
+# grouped what is in it: a line for each operator, application and construct,
+# with its name in the grammar and its parts in brackets.
+#
+#   ocaml        read an implementation, as in a .ml file
+#   ocaml -i     read an interface, as in a .mli file
+#   ocaml -s     read a script for the toplevel
+#   ocaml -p     with any of these, print the input back from its tree instead
+#
+
+include 'ocaml.lm'
+
+# Print a tree's name and its parts. A tree with one part, which is only a step
+# from one level of the grammar to the next, groups nothing.
+void group( Name: str, Tree: any )
+{
+	Parts: int = 0
+	for Part: any in child( Tree ) {
+		if $Part != ''
+			Parts = Parts + 1
+	}
+	if Parts > 1 {
+		print( '  ', Name, ':' )
+		for Part: any in child( Tree ) {
+			if $Part != ''
+				print( ' [', $Part, ']' )
+		}
+		print( '\n' )
+	}
+}
+
+void groups( Item: any )
+{
+	for E: seq_expr in Item
+		group( 'seq_expr', E )
+	for E: expr in Item
+		group( 'expr', E )
+	for E: expr_tuple in Item
+		group( 'expr_tuple', E )
+	for E: labeled_tuple in Item
+		group( 'labeled_tuple', E )
+	for E: expr_or in Item
+		group( 'expr_or', E )
+	for E: expr_and in Item
+		group( 'expr_and', E )
+	for E: expr_rel in Item
+		group( 'expr_rel', E )
+	for E: expr_concat in Item
+		group( 'expr_concat', E )
+	for E: attr_expr in Item
+		group( 'attr_expr', E )
+	for E: attr_expr_cons in Item
+		group( 'attr_expr_cons', E )
+	for E: attr_expr_add in Item
+		group( 'attr_expr_add', E )
+	for E: attr_expr_mul in Item
+		group( 'attr_expr_mul', E )
+	for E: attr_expr_pow in Item
+		group( 'attr_expr_pow', E )
+	for E: expr_cons in Item
+		group( 'expr_cons', E )
+	for E: expr_add in Item
+		group( 'expr_add', E )
+	for E: expr_mul in Item
+		group( 'expr_mul', E )
+	for E: expr_pow in Item
+		group( 'expr_pow', E )
+	for E: expr_unary in Item
+		group( 'expr_unary', E )
+	for E: let_expr in Item
+		group( 'let_expr', E )
+	for E: fun_expr in Item
+		group( 'fun_expr', E )
+	for E: match_case in Item
+		group( 'match_case', E )
+	for E: if_expr in Item
+		group( 'if_expr', E )
+	for E: set_expr in Item
+		group( 'set_expr', E )
+	for E: expr_app in Item
+		group( 'expr_app', E )
+	for E: simple_expr in Item
+		group( 'simple_expr', E )
+	for E: dot_expr in Item
+		group( 'dot_expr', E )
+	for E: atom in Item {
+		if match E [prefix_op atom] || match E [`! atom]
+			group( 'atom', E )
+	}
+
+	for P: pattern in Item
+		group( 'pattern', P )
+	for P: alias_pattern in Item
+		group( 'alias_pattern', P )
+	for P: pattern_tuple in Item
+		group( 'pattern_tuple', P )
+	for P: labeled_tuple_pattern in Item
+		group( 'labeled_tuple_pattern', P )
+	for P: attr_pattern in Item
+		group( 'attr_pattern', P )
+	for P: pattern_cons in Item
+		group( 'pattern_cons', P )
+	for P: pattern_app in Item
+		group( 'pattern_app', P )
+
+	for T: core_type in Item
+		group( 'core_type', T )
+	for T: alias_type in Item
+		group( 'alias_type', T )
+	for T: function_type in Item
+		group( 'function_type', T )
+	for T: tuple_type in Item
+		group( 'tuple_type', T )
+	for T: atomic_type in Item
+		group( 'atomic_type', T )
+	for T: constr_decl in Item
+		group( 'constr_decl', T )
+	for T: field_decl in Item
+		group( 'field_decl', T )
+
+	for M: module_expr in Item
+		group( 'module_expr', M )
+	for M: module_app in Item
+		group( 'module_app', M )
+	for M: module_type in Item
+		group( 'module_type', M )
+	for M: module_type_with in Item
+		group( 'module_type_with', M )
+	for M: with_constraint in Item
+		group( 'with_constraint', M )
+
+	for D: directive in Item
+		group( 'directive', D )
+
+	for C: class_app in Item
+		group( 'class_app', C )
+	for C: class_type in Item
+		group( 'class_type', C )
+	for C: class_field in Item
+		group( 'class_field', C )
+	for C: class_sig_field in Item
+		group( 'class_sig_field', C )
+}
+
+void item( Item: any )
+{
+	print( $Item, '\n' )
+	groups( Item )
+}
+
+# Each item is a child of one tree, so this prints them in the order they come
+# in, with the items of a module after the module.
+void items( File: any )
+{
+	for Tree: any in File {
+		for E: structure_expr in child( Tree )
+			item( E )
+		for I: structure_item in child( Tree )
+			item( I )
+		for I: signature_item in child( Tree )
+			item( I )
+		for D: directive in child( Tree )
+			item( D )
+	}
+
+	for C: comment in with_ignore( File )
+		print( $C, '\n' )
+}
+
+Kind: str = ''
+PrintBack: bool = false
+for Arg: str in argv {
+	if Arg == '-p'
+		PrintBack = true
+	else
+		Kind = Arg
+}
+
+File: any
+if Kind == '-i'
+	File = parse interface[ stdin ]
+elsif Kind == '-s'
+	File = parse script[ stdin ]
+else
+	File = parse implementation[ stdin ]
+
+if !File {
+	send stderr "[error]
+	exit( 1 )
+}
+
+if PrintBack
+	print( File )
+else
+	items( File )

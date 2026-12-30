@@ -1,0 +1,172 @@
+package literals
+declaration
+  var: treeß, 世界, _x9, Ünïcödé, x٣ | treeß, 世界, _x9, Ünïcödé, x٣ int
+declaration
+  var: ints | ints = []int{...
+  slice: int
+  literal: []int | {...
+  element: 42
+  element: 4_2
+  element: 0600
+  element: 0_600
+  element: 0o600
+  element: 0O600
+  element: 0xBadFace
+  element: 0xBad_Face
+  element: 0x_67_7a_2f_cc_40_c6
+  element: 0b1011
+  element: 0B_1
+  element: 0
+  element: 00
+  int: 42
+  int: 4_2
+  int: 0600
+  int: 0_600
+  int: 0o600
+  int: 0O600
+  int: 0xBadFace
+  int: 0xBad_Face
+  int: 0x_67_7a_2f_cc_40_c6
+  int: 0b1011
+  int: 0B_1
+  int: 0
+  int: 00
+declaration
+  var: big | big = 170141183460469231731687303715884105727 + 170_141183_460469_231731_687303_715884_105727
+  binary: 170141183460469231731687303715884105727 | 170_141183_460469_231731_687303_715884_105727
+  int: 170141183460469231731687303715884105727
+  int: 170_141183_460469_231731_687303_715884_105727
+declaration
+  var: floats | floats = []float64{...
+  slice: float64
+  binary: 0x15e | 2
+  literal: []float64 | {...
+  element: 0.
+  element: 72.40
+  element: 072.40
+  element: 2.71828
+  element: 1.e+0
+  element: 6.67428e-11
+  element: 1E6
+  element: .25
+  element: .12345E+5
+  element: 1_5.
+  element: 0.15e+0_2
+  element: 0x1p-2
+  element: 0x2.p10
+  element: 0x1.Fp+0
+  element: 0X.8p-0
+  element: 0X_1FFFP-16
+  element: 0x15e-2
+  float: 0.
+  float: 72.40
+  float: 072.40
+  float: 2.71828
+  float: 1.e+0
+  float: 6.67428e-11
+  float: 1E6
+  float: .25
+  float: .12345E+5
+  float: 1_5.
+  float: 0.15e+0_2
+  float: 0x1p-2
+  float: 0x2.p10
+  float: 0x1.Fp+0
+  float: 0X.8p-0
+  float: 0X_1FFFP-16
+  int: 0x15e
+  int: 2
+declaration
+  var: imaginary | imaginary = []complex128{...
+  slice: complex128
+  literal: []complex128 | {...
+  element: 0i
+  element: 0123i
+  element: 0o123i
+  element: 0xabci
+  element: 0.i
+  element: 2.71828i
+  element: 1.e+0i
+  element: .12345E+5i
+  element: 0x1p-2i
+  element: 089i
+  imaginary: 0i
+  imaginary: 0123i
+  imaginary: 0o123i
+  imaginary: 0xabci
+  imaginary: 0.i
+  imaginary: 2.71828i
+  imaginary: 1.e+0i
+  imaginary: .12345E+5i
+  imaginary: 0x1p-2i
+  imaginary: 089i
+declaration
+  var: runes | runes = []rune{...
+  slice: rune
+  literal: []rune | {...
+  element: 'a'
+  element: 'ä'
+  element: '本'
+  element: '\t'
+  element: '\\'
+  element: '\000'
+  element: '\007'
+  element: '\377'
+  element: '\x07'
+  element: '\xff'
+  element: '\u12e4'
+  element: '\ud7ff'
+  element: '\U00101234'
+  element: '\''
+  element: '"'
+  element: '`'
+  rune: 'a'
+  rune: 'ä'
+  rune: '本'
+  rune: '\t'
+  rune: '\\'
+  rune: '\000'
+  rune: '\007'
+  rune: '\377'
+  rune: '\x07'
+  rune: '\xff'
+  rune: '\u12e4'
+  rune: '\ud7ff'
+  rune: '\U00101234'
+  rune: '\''
+  rune: '"'
+  rune: '`'
+declaration
+  var: strings | strings = []string{...
+  slice: string
+  literal: []string | {...
+  element: ``
+  element: `abc`
+  element: `\n...
+  element: `"quoted" // not a comment`
+  element: ""
+  element: "\n"
+  element: "\""
+  element: "\\"
+  element: "\\\""
+  element: "Hello, world!\n"
+  element: "日本語"
+  element: "\u65e5本\U00008a9e"
+  element: "\xff\u00FF"
+  element: "/* not a comment */ // nor this"
+  element: "it's"
+  string: ``
+  string: `abc`
+  string: `\n...
+  string: `"quoted" // not a comment`
+  string: ""
+  string: "\n"
+  string: "\""
+  string: "\\"
+  string: "\\\""
+  string: "Hello, world!\n"
+  string: "日本語"
+  string: "\u65e5本\U00008a9e"
+  string: "\xff\u00FF"
+  string: "/* not a comment */ // nor this"
+  string: "it's"

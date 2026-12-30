@@ -1,0 +1,68 @@
+#: One script to a line, with escapes as in printf %b. These are mostly about how the
+#: input starts and ends, so a newline at the end is only where one is shown. Lines that
+#: start with a hash and a colon, like this, are not scripts.
+
+\n
+\0040
+# a
+#
+\t# a\n\n
+#!/bin/sh
+#!/bin/sh\na
+\n#!a\nb
+a
+a b
+a;
+a &
+a\\\n
+a # b
+'a'
+a "b"
+a $b
+a $
+a ${b}
+a $(b)
+a `b`
+a $((1))
+a <(b)
+a @(b)
+a*
+a=
+a=1
+a=(1)
+a=$b
+a=(1)\nb=""
+declare
+declare a
+declare a=$b
+a >b
+a >&2
+a <<A
+a <<A\n
+a <<A\nb
+a <<A\nA
+a <<A\nb\nA\nc
+a <<'A'\nb
+a <<'A'\n$b\nA
+a <<A\n$b
+a <<A\n$b\nA
+a <<A <<B\nA\nb
+a | b
+a && b
+! a
+!
+time
+(a)
+{ a; }
+if a; then b; fi
+case a in esac
+f() { a; }
+f() (a)
+[[ a ]]
+[[ a = b ]]
+((a))
+coproc a
+a\n\n\n
+a\r
+$a $b
+"a"b'c'

@@ -1,0 +1,271 @@
+group
+  command
+    name a
+  command
+    name b
+group
+  command
+    name a
+  &
+group
+  command
+    name a
+  command
+    name b
+subshell
+  command
+    name a
+subshell
+  command
+    name a
+  command
+    name b
+  &
+subshell
+  subshell
+    command
+      name a
+  subshell
+    command
+      name b
+subshell
+  subshell
+    command
+      name a
+  subshell
+    command
+      name b
+if
+  command
+    name a
+then
+  command
+    name b
+if
+  command
+    name a
+  command
+    name b
+then
+  command
+    name c
+  command
+    name d
+elif
+  command
+    name e
+then
+  command
+    name f
+elif
+  command
+    name g
+then
+  command
+    name h
+else
+  command
+    name i
+if
+  subshell
+    command
+      name a
+then
+  subshell
+    command
+      name b
+else
+  group
+    command
+      name c
+if
+  group
+    command
+      name a
+then
+  command
+    name b
+if
+  prefix !
+  command
+    name a
+then
+  command
+    name b
+elif
+  conditional
+    word c
+then
+  command
+    name d
+while
+  command
+    name a
+do
+  command
+    name b
+until
+  command
+    name a
+do
+  command
+    name b
+while
+  command
+    name a
+  command
+    name b
+do
+  command
+    name c
+  command
+    name break
+for a
+  in
+    word b
+    word c
+    word
+      double "
+        variable $d
+    word
+      command substitution
+        command
+          name e
+do
+  command
+    name f
+for a
+  in
+    word *
+do
+  command
+    name b
+for a
+  in
+    word b
+    word c
+do
+  command
+    name d
+for a
+  in
+do
+  command
+    name b
+for a
+do
+  command
+    name b
+for a
+do
+  command
+    name b
+for a
+do
+  command
+    name b
+for a
+  in
+    word b
+do
+  command
+    name c
+for
+  init
+    =
+      name i
+      number 0
+  test
+    <
+      name i
+      number 3
+  step
+    postfix ++
+      name i
+do
+  command
+    name a
+for
+  init
+  test
+  step
+do
+  command
+    name a
+for
+  init
+    ,
+      =
+        name i
+        number 0
+      =
+        name j
+        number 1
+  test
+    &&
+      <
+        name i
+        number 3
+      name j
+  step
+    ,
+      postfix ++
+        name i
+      postfix --
+        name j
+do
+  command
+    name a
+select a
+  in
+    word b
+    word c
+do
+  command
+    name d
+select a
+do
+  command
+    name b
+for if
+  in
+    word do
+    word done
+do
+  command
+    name echo
+    arg done
+if
+  command
+    name a
+then
+  while
+    command
+      name b
+  do
+    for c
+      in
+        word d
+    do
+      case e
+        item
+          pattern f
+          group
+            command
+              name g
+          ;;
+if
+  command
+    name a
+then
+  command
+    name b
+  &
+group
+  subshell
+    command
+      name a
+group
+  group
+    command
+      name a

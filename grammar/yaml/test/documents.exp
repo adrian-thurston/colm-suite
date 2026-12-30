@@ -1,0 +1,45 @@
++STR
+%YAML 1.2
+%TAG ! tag:example.com,2000:
+%TAG !e! tag:example.com,2000:e/
+%RESERVED a b
++DOC ---
++MAP
+=VAL :a
+=VAL :b
+-MAP
+-DOC ...
++DOC
++MAP
+=VAL :bare
+=VAL :document
+-MAP
+-DOC
++DOC ---
+=VAL :
+-DOC
++DOC ---
+=VAL :
+-DOC
++DOC ---
+=VAL :text
+-DOC
++DOC ---
+=VAL :-not a sequence
+-DOC
++DOC ---
+=VAL "quoted"
+-DOC
++DOC ---
++SEQ
+=VAL :a
+-SEQ
+-DOC
++DOC ---
+=VAL :
+-DOC ...
+%YAML 1.1
++DOC ---
+=VAL :c
+-DOC
+-STR

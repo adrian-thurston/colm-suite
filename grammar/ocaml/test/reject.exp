@@ -1,0 +1,94 @@
+let
+<stdin>:1:4: parse error
+let x
+<stdin>:1:6: parse error
+let x = in
+<stdin>:1:9: parse error
+let x = (a]
+<stdin>:1:11: parse error
+let x = [a}
+<stdin>:1:11: parse error
+let x = 1 +;;
+<stdin>:1:12: parse error
+let x = f ~a:;;
+<stdin>:1:14: parse error
+let x = if (a)else b
+<stdin>:1:15: parse error
+let x = match a with
+<stdin>:1:21: parse error
+let x = a;; ; b
+<stdin>:1:13: parse error
+let x = 1abc
+<stdin>:1:9: parse error
+let x = 1_000z.
+<stdin>:1:16: parse error
+let x = a.1
+<stdin>:1:11: parse error
+let x = 'ab'
+<stdin>:1:9: parse error
+let x = "abc
+<stdin>:1:9: parse error
+let x = {|abc
+<stdin>:1:9: parse error
+let x = {a|b|} c
+<stdin>:1:9: parse error
+let x = (* abc
+<stdin>:1:9: parse error
+let x = ?
+<stdin>:1:9: parse error
+let x = fun -> 1
+<stdin>:1:13: parse error
+let x = a < b >
+<stdin>:1:16: parse error
+let x = { a = 1; b = }
+<stdin>:1:22: parse error
+let x = {1}
+<stdin>:1:11: parse error
+let x = begin (a))
+<stdin>:1:18: parse error
+let x = a := let
+<stdin>:1:17: parse error
+let x = 1;; #use "x"
+<stdin>:1:13: parse error
+let f ~(x, y) = 1
+<stdin>:1:10: parse error
+let val = 1
+<stdin>:1:5: parse error
+type t = A of
+<stdin>:1:14: parse error
+type t = { x }
+<stdin>:1:14: parse error
+type t = int|
+<stdin>:1:13: parse error
+type(T) = int
+<stdin>:1:6: parse error
+type t = <x : int
+<stdin>:1:18: parse error
+type t = x:int
+<stdin>:1:15: parse error
+type t = 'a*
+<stdin>:1:13: parse error
+type t = [ `A | ]
+<stdin>:1:17: parse error
+type t := int
+<stdin>:1:8: parse error
+type t = A B
+<stdin>:1:12: parse error
+module M = struct let x = 1
+<stdin>:1:28: parse error
+module M : sig = N
+<stdin>:1:16: parse error
+module M(x) = N
+<stdin>:1:10: parse error
+module type S = sig let x = 1 end
+<stdin>:1:21: parse error
+class c = object method m :(int)end
+<stdin>:1:33: parse error
+class c = object val x end
+<stdin>:1:24: parse error
+open(m)
+<stdin>:1:6: parse error
+external f :
+<stdin>:1:13: parse error
+val x
+<stdin>:1:6: parse error

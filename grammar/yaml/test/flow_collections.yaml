@@ -1,0 +1,23 @@
+- []
+- {}
+- [a, b]
+- [a, b, ]
+- [ [a], {b: c} ]
+- {a: 1, b: , c, "d":2, e : 3, }
+- {? a : b, ? c, ? , : d}
+- [a: b, ? c : d, : e, "f":g, ? h]
+- [a
+  b, "c
+  d"]
+- {a:b, c::d, e:: f, http://x/y: z}
+- [::a, -b, ?c, -1]
+- { # comment
+  a: # comment
+    b
+  # comment
+  , c: d
+  }
+- {a
+  : b, "c"
+  :d}
+- [[[[[a]]]]]

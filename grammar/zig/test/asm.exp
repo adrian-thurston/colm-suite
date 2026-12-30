@@ -1,0 +1,75 @@
+fn all
+  return
+    id void
+  block
+    asm volatile
+      string "nop"
+    asm
+      ++
+        string "nop"
+        string "\n"
+    asm volatile
+      multiline
+        line \\one
+        line \\two
+    asm volatile
+      string ""
+      clobbers
+        init
+          set memory
+            id true
+    asm volatile
+      string ""
+      clobbers
+        init
+    asm volatile
+      string ""
+      input a "r"
+        id b
+      clobbers
+        init
+          set rcx
+            id true
+          set r11
+            id true
+    asm volatile
+      string ""
+      output ret "={rax}"
+        id usize
+      output other "=r" other
+    const x
+      value
+        asm volatile
+          string "syscall"
+          output ret "={rax}"
+            id usize
+          input number "{rax}"
+            @intFromEnum
+              id number
+          input arg1 "{rdi}"
+            +
+              id arg1
+              number 1
+          clobbers
+            init
+              set memory
+                id true
+    const y
+      value
+        +
+          asm
+            string ""
+            output a "=r"
+              if
+                id b
+                then
+                  id u8
+                else
+                  id u16
+            input c "r"
+              id d
+          number 1
+    asm volatile
+      string ""
+    asm volatile
+      string ""

@@ -1,0 +1,119 @@
+class c = object end
+class virtual c = object end
+class ['a, +'b] c = object end
+class c x ~y ?(z = 1) = object end
+class c = d
+class c = d x ~y:1
+  class_app: [d] [x ~y:1]
+class c = ['a, int] M.d x
+  class_app: [['a, int] M.d] [x]
+class c = fun x -> fun y z -> d x y
+  class_app: [d] [x y]
+class c = let x = 1 in let rec f y = y in d x
+  class_app: [d] [x]
+class c = let open M in d
+class c = (d : e)
+class c : d = e
+class c : int -> ?x:int -> y:int -> d = e
+  class_type: [int] [->] [?x:int -> y:int -> d]
+  class_type: [?x:int] [->] [y:int -> d]
+  class_type: [y:int] [->] [d]
+class c x : object method m : int end = object method m = x end
+  class_field: [method] [m = x]
+  class_sig_field: [method] [m] [:] [int]
+class c = object end and virtual d = object end
+class c = object (self : 'self)
+	inherit d
+	inherit! M.d x as super
+	val x = 1
+	val mutable y : int = 2
+	val! z = 3
+	val virtual v : int
+	val mutable virtual w : int
+	val virtual mutable u : int
+	method a = x
+	method b x y = x + y
+	method private c : int = 1
+	method! d : 'a. 'a -> 'a = fun x -> x
+	method e : type a. a -> a = fun x -> x
+	method f x : int = y <- x; self#a
+	method virtual g : int -> int
+	method private virtual h : int
+	method virtual private i : 'a. 'a -> 'a
+	constraint 'self = < a : int; .. >
+	initializer y <- 1; print y
+	method z = {< x = 2; y >} [@@a]
+	[@@@b]
+	[%%c]
+end
+  seq_expr: [y <- x] [;] [self#a]
+  seq_expr: [y <- 1] [;] [print y]
+  expr_add: [x] [+] [y]
+  fun_expr: [fun] [x] [->] [x]
+  fun_expr: [fun] [x] [->] [x]
+  set_expr: [y] [<-] [x]
+  set_expr: [y] [<-] [1]
+  expr_app: [print] [y]
+  simple_expr: [self] [#] [a]
+  function_type: ['a] [->] ['a]
+  function_type: [a] [->] [a]
+  function_type: [int] [->] [int]
+  function_type: ['a] [->] ['a]
+  class_app: [M.d] [x]
+  class_field: [inherit] [d]
+  class_field: [inherit!] [M.d x] [as super]
+  class_field: [val] [x = 1]
+  class_field: [val] [mutable y : int = 2]
+  class_field: [val!] [z = 3]
+  class_field: [val] [virtual v : int]
+  class_field: [val] [mutable virtual w : int]
+  class_field: [val] [virtual mutable u : int]
+  class_field: [method] [a = x]
+  class_field: [method] [b x y = x + y]
+  class_field: [method] [private c : int = 1]
+  class_field: [method!] [d : 'a. 'a -> 'a = fun x -> x]
+  class_field: [method] [e : type a. a -> a = fun x -> x]
+  class_field: [method] [f x : int = y <- x; self#a]
+  class_field: [method] [virtual g : int -> int]
+  class_field: [method] [private virtual h : int]
+  class_field: [method] [virtual private i : 'a. 'a -> 'a]
+  class_field: [constraint] ['self] [=] [< a : int; .. >]
+  class_field: [initializer] [y <- 1; print y]
+  class_field: [method] [z = {< x = 2; y >}] [[@@a]]
+class type c = object end
+class type virtual ['a] c = object ('self)
+	inherit d
+	inherit ['a] M.d
+	val x : int
+	val mutable virtual y : int
+	method m : int -> int
+	method private n : 'a. 'a -> 'a
+	method virtual o : int
+	constraint 'a = int
+end
+  function_type: [int] [->] [int]
+  function_type: ['a] [->] ['a]
+  class_sig_field: [inherit] [d]
+  class_sig_field: [inherit] [['a] M.d]
+  class_sig_field: [val] [x] [:] [int]
+  class_sig_field: [val] [mutable virtual] [y] [:] [int]
+  class_sig_field: [method] [m] [:] [int -> int]
+  class_sig_field: [method] [private] [n] [:] ['a. 'a -> 'a]
+  class_sig_field: [method] [virtual] [o] [:] [int]
+  class_sig_field: [constraint] ['a] [=] [int]
+class type c = d and d = ['a] M.e
+class type c = object end [@@a]
+let o = object
+	method m = 1
+	method n = object (_) val x = 1 end
+end
+  class_field: [method] [m = 1]
+  class_field: [method] [n = object (_) val x = 1 end]
+  class_field: [val] [x = 1]
+let x = o#m + (new c 1)#n#o 2
+  expr_add: [o#m] [+] [(new c 1)#n#o 2]
+  expr_app: [(new c 1)#n#o] [2]
+  expr_app: [new c] [1]
+  simple_expr: [o] [#] [m]
+  simple_expr: [(new c 1)#n] [#] [o]
+  simple_expr: [(new c 1)] [#] [n]

@@ -1,6 +1,39 @@
-include 'utf8.lm'
+#
+# A grammar for Go, following the language specification for Go 1.26:
+#
+#   https://go.dev/ref/spec
+#
+# Parse a source file with:
+#
+#   include 'go.lm'
+#   parse P: program[ stdin ]
+#
+# See parsego.lm for a program that does, and test/trees.lm for one that also
+# matches and changes trees. Most names are the specification's, in lower case:
+# PrimaryExpr is primary_expr. Printing the tree gives back the input, byte for
+# byte.
+#
+# In an expression, the parser doesn't know if a name is a value, a type or a
+# package. T(x) is a call_expr, a[T] is an index, and p.x is a selector,
+# whatever they mean, and *T is a unary_expr. Types that can't be read as an
+# expression, such as []T and func(T), are a type_lit there. Where only a type
+# can be, it is a type.
+#
+# A newline is a semicolon, where Go says so, only in what is parsed. In the text
+# of a pattern or a constructor, write the semicolon:
+#
+#   cons block "{ a(); b(); }"
+#
+# A semicolon that came from a newline has the newline as its text, so a
+# pattern with a ; in it doesn't match it. SEMI matches either.
+#
+# The grammar accepts all that the specification's does, and a little that Go's
+# own parser doesn't: a missing semicolon between a statement and the case after
+# it, a := in the last statement of a for's header, a ... on a parameter that
+# isn't the last, and a method with no receiver, or many, in the parentheses.
+#
 
-token BOM / 0xEF 0xBB 0xBF /
+include 'utf8.lm'
 
 lex
 	#
@@ -8,14 +41,21 @@ lex
 	#
 	rl newline / 0x0A /
 
-	rl valid_utf8 /
-		0x00 .. 0x7F |
-		0xC0 .. 0xDF any |
-		0xE0 .. 0xEF any any |
-		0xF0 .. 0xF7 any any any
-	/
+	rl utf8_tail / 0x80 .. 0xBF /
 
-	rl unicode_char  / valid_utf8 - 0x0A /
+	# One character, in valid UTF-8. No NUL, which Go doesn't allow, and no
+	# surrogates, overlong forms, or characters past U+10FFFF.
+	rl utf8_char /
+		0x01 .. 0x7F |
+		0xC2 .. 0xDF utf8_tail |
+		0xE0 ( 0xA0 .. 0xBF ) utf8_tail |
+		0xE1 .. 0xEC utf8_tail utf8_tail |
+		0xED ( 0x80 .. 0x9F ) utf8_tail |
+		0xEE .. 0xEF utf8_tail utf8_tail |
+		0xF0 ( 0x90 .. 0xBF ) utf8_tail utf8_tail |
+		0xF1 .. 0xF3 utf8_tail utf8_tail utf8_tail |
+		0xF4 ( 0x80 .. 0x8F ) utf8_tail utf8_tail
+	/
 
 	rl letter        / unicode_letter | '_' /
 	rl binary_digit  / '0' | '1' /
@@ -27,14 +67,20 @@ lex
 	# Tokens
 	#
 
+	# Go allows one at the start of a file.
+	token BOM / 0xEF 0xBB 0xBF /
+
 	literal
 		`+    `&     `+=    `&=     `&&    `==    `!=    `(    `)
 		`-    `|     `-=    `|=     `||    `<     `<=    `[    `]
 		`*    `^     `*=    `^=     `<-    `>     `>=    `{    `}
-		`/    `<<    `/=    `<<=    `++    `=     `:=    `,    #;
+		`/    `<<    `/=    `<<=    `++    `=     `:=    `,    `~
 		`%    `>>    `%=    `>>=    `--    `!     `...   `.    `:
 			  `&^           `&^=
 
+	# Either a ; in the input, or one that Go inserts, at the end of a line. The
+	# text of an inserted one is the newline that caused it, or nothing if that
+	# newline is inside of a comment.
 	token SEMI /';'/
 
 	literal
@@ -50,7 +96,7 @@ lex
 	#
 	# Non-float numbers
 	#
-	
+
 	rl binary_digits  / binary_digit ( '_'? binary_digit )* /
 	rl octal_digits   / octal_digit ( '_'? octal_digit )* /
 	rl decimal_digits / decimal_digit ( '_'? decimal_digit )* /
@@ -90,104 +136,833 @@ lex
 
 	def float_lit
 		[decimal_float_lit] | [hex_float_lit]
-	
+
 	#
 	# Imaginary
 	#
-	token imaginary_lit / 
+	token imaginary_lit /
 		( decimal_digits | int_lit | float_lit ) 'i' /
-	
+
+	# A . belongs to the number before it, even in one that can't have a fraction.
+	# Without this, 0xF.x is a hex_lit and a selector.
+	token bad_number_lit /
+		'0' ( 'x' | 'X' ) '_'? hex_digits '.' hex_digits? |
+		'0' ( 'b' | 'B' | 'o' | 'O' ) '_'? octal_digits '.' /
+
 	#
 	# Rune literals
 	#
 
+	# Either kind of quote can be escaped only in its own kind of literal.
 	rl escaped_char
-		/ '\\' ( 'a' | 'b' | 'f' | 'n' | 'r' | 't' | 'v' | '\\' | "'" | '"' ) /
+		/ '\\' ( 'a' | 'b' | 'f' | 'n' | 'r' | 't' | 'v' | '\\' ) /
 
-	rl octal_byte_value / '\\' octal_digit octal_digit octal_digit /
+	# Up to \377, a byte.
+	rl octal_byte_value / '\\' ( '0' .. '3' ) octal_digit octal_digit /
 	rl hex_byte_value   / '\\' 'x' hex_digit hex_digit /
-	rl little_u_value   / '\\' 'u' hex_digit hex_digit hex_digit hex_digit /
-	rl big_u_value      / '\\' 'U' hex_digit hex_digit hex_digit hex_digit
-							   hex_digit hex_digit hex_digit hex_digit /
+
+	# Four digits, but not a surrogate half, D800 to DFFF.
+	rl hex_4
+		/ ( hex_digit - [dD] ) hex_digit{3} | [dD] octal_digit hex_digit{2} /
+
+	# Up to 10FFFF.
+	rl little_u_value   / '\\' 'u' hex_4 /
+	rl big_u_value      / '\\' 'U' '00'
+			( '00' hex_4 | '0' ( hex_digit - '0' ) hex_digit{4} | '10' hex_digit{4} ) /
 
 	rl byte_value       / octal_byte_value | hex_byte_value /
-	rl unicode_value    / unicode_char | little_u_value | big_u_value | escaped_char /
+	rl unicode_escape   / little_u_value | big_u_value | escaped_char /
 
-	token rune_lit / "'" ( unicode_value | byte_value ) "'" /
+	token rune_lit /
+		"'" ( ( utf8_char - ['\\\n] ) | unicode_escape | byte_value | "\\'" ) "'" /
 
 	#
 	# String literals
 	#
-	rl raw_string_lit         / "`" ( ( unicode_char | newline ) - '`' )* "`" /
-	rl interpreted_string_lit / '"' ( ( unicode_value | byte_value ) - '"' )* '"' /
+	rl raw_string_lit         / "`" ( utf8_char - '`' )* "`" /
+	rl interpreted_string_lit /
+		'"' ( ( utf8_char - ["\\\n] ) | unicode_escape | byte_value | '\\"' )* '"' /
 	token string_lit          / raw_string_lit | interpreted_string_lit /
 
 	#
 	# Comments
 	#
+
+	# The newline that ends it is not part of it.
 	rl line_comment
-		/ '//' [^\n]* '\n' /
-	
+		/ '//' [^\n]* /
+
 	rl general_comment
-		/ '/*' any* :>> '*/'/
+		/ '/*' any* :>> '*/' /
 
-	rl pre_insert_semi /
-		( id -
-			'break'     - 'default'     - 'func'      - 'interface' - 'select'
-			'case'      - 'defer'       - 'go'        - 'map'       - 'struct'
-			'chan'      - 'else'        - 'goto'      - 'package'   - 'switch'
-			'const'     - 'fallthrough' - 'if'        - 'range'     - 'type'
-			'continue'  - 'for'         - 'import'    - 'return'    - 'var' ) |
-		int_lit |
-		float_lit |
-		imaginary_lit |
-		rune_lit |
-		string_lit
-	/
-
-	#
-	# Semi-colons
-	#
-	token insert_semi /
-		pre_insert_semi
-		( [ \t]+ | general_comment )*
-		( '/*' [^\n]* | line_comment | '\n'  )
-	/
-	{
-		parse BA: break_apart::break_apart[match_text]
-
-		Prefix: str = input->pull( BA.pre_semi.data.length )
-		input->push( make_token( typeid<SEMI>, ';' ) )
-		input->push( Prefix )
-	}
+	# A general comment acts like a space if it is all on one line, and like a
+	# newline if it isn't.
+	rl space_comment
+		/ '/*' [^\n]* :>> '*/' /
+	rl newline_comment
+		/ general_comment - space_comment /
 
 	ignore /line_comment/
 	ignore /general_comment/
 	ignore /[ \t\n\r]+/
+
+	# Without this, the start of a comment that nothing closes is a / and a *.
+	# A comment that is closed is one character longer, so this doesn't match.
+	token open_comment
+		/ '/*' ( any* -- '*/' ) /
+
+	#
+	# Semicolons
+	#
+
+	# A line that ends in one of these tokens gets a semicolon. The keywords that
+	# aren't here are break, continue, fallthrough and return.
+	rl pre_semi /
+		( id -
+			'case'      - 'chan'        - 'const'     - 'default'   - 'defer' -
+			'else'      - 'for'         - 'func'      - 'go'        - 'goto' -
+			'if'        - 'import'      - 'interface' - 'map'       - 'package' -
+			'range'     - 'select'      - 'struct'    - 'switch'    - 'type' -
+			'var' ) |
+		int_lit |
+		float_lit |
+		imaginary_lit |
+		rune_lit |
+		string_lit |
+		'++' | '--' | ')' | ']' | '}'
+	/
+
+	# Such a token, and the newline that ends its line. This is always longer
+	# than the token alone, so it is what the scanner takes. The newline becomes
+	# the semicolon, and the text before it is scanned again, this time with no
+	# newline to match.
+	token insert_semi /
+		pre_semi ( [ \t\r]+ | space_comment )* line_comment? newline
+	/
+	{
+		Text: str = input->pull( match_length - 1 )
+		Newline: str = input->pull( 1 )
+		input->push( make_token( typeid<SEMI>, Newline ) )
+		input->push( Text )
+	}
+
+	# The same, with the newline inside of a comment. The semicolon goes between
+	# the token and what follows it.
+	token insert_semi_comment /
+		pre_semi ( [ \t\r]+ | space_comment )* newline_comment
+	/
+	{
+		parse BA: break_apart::break_apart[match_text]
+
+		Text: str = input->pull( BA.pre_semi.data.length )
+		input->push( make_token( typeid<SEMI>, '' ) )
+		input->push( Text )
+	}
 end
 
 namespace break_apart
 	lex
-		token pre_semi / pre_insert_semi /
-		ignore /line_comment/
-		ignore /'/*' any*/
-		ignore /[ \t\n\r]+/
+		token pre_semi / pre_semi /
+		token rest / [ \t\r/] any* /
 	end
 
 	def break_apart
-		[pre_semi]
+		[pre_semi rest]
 end
 
-def item
+#
+# Source file
+#
+
+def program
+	[BOM? source_file]
+
+# The semicolon after the last declaration can be left out, since the last line
+# of a file might not end in a newline.
+def source_file
+	[package_clause SEMI import_decl_semi<* top_level_decl_semi<*]
+|	[package_clause SEMI import_decl_semi<* top_level_decl_semi<* top_level_decl]
+|	[package_clause SEMI import_decl_semi<* import_decl]
+|	[package_clause]
+
+def package_clause
+	[`package id]
+
+def import_decl_semi
+	[import_decl SEMI] commit
+
+def top_level_decl_semi
+	[top_level_decl SEMI] commit
+
+def top_level_decl
+	[declaration]
+|	[function_decl]
+|	[method_decl]
+
+#
+# Imports
+#
+
+def import_decl
+	[`import import_spec]
+|	[`import `( import_spec_semi<* import_spec? `)]
+
+def import_spec_semi
+	[import_spec SEMI]
+
+def import_spec
+	[string_lit]
+|	[import_name string_lit]
+
+def import_name
 	[id]
-|	[int_lit]
+|	[`.]
+
+#
+# Declarations
+#
+
+def declaration
+	[const_decl]
+|	[type_decl]
+|	[var_decl]
+
+def const_decl
+	[`const const_spec]
+|	[`const `( const_spec_semi<* const_spec? `)]
+
+def const_spec_semi
+	[const_spec SEMI]
+
+def const_spec
+	[identifier_list]
+|	[identifier_list `= expression_list]
+|	[identifier_list type `= expression_list]
+
+def var_decl
+	[`var var_spec]
+|	[`var `( var_spec_semi<* var_spec? `)]
+
+def var_spec_semi
+	[var_spec SEMI]
+
+def var_spec
+	[identifier_list type]
+|	[identifier_list type `= expression_list]
+|	[identifier_list `= expression_list]
+
+def type_decl
+	[`type type_spec]
+|	[`type `( type_spec_semi<* type_spec? `)]
+
+def type_spec_semi
+	[type_spec SEMI]
+
+# In type T [P *C] E, the brackets hold either the length of an array or a type
+# parameter. As the specification says, it is an array. But in
+# type T [P *struct{}] E, they can only hold a type parameter.
+def type_spec
+	[id type]                    :Def
+	{
+		if match r2 [`[ Length: expression `] type] {
+			if has_type( Length )
+				reject
+		}
+	}
+|	[id type_parameters type]    :GenericDef
+|	[id `= type]                 :Alias
+|	[id type_parameters `= type] :GenericAlias
+
+# Whether a type, one that can't be a value, is among the operands of E, or is
+# the argument of a call that is all of E, as in P (*struct{}).
+bool has_type( E: expression )
+{
+	if ( E.Left ) {
+		if ( has_type( E.Left ) )
+			return true
+		return has_type( E.Right )
+	}
+
+	U: unary_expr = E.unary_expr
+	while ( !U.primary_expr ) {
+		if ( U.receive_chan_type )
+			return true
+		U = U.Operand
+	}
+
+	if match U [type_lit]
+		return true
+	if match U [`( Inner: expression `)]
+		return has_type( Inner )
+	if match U [id `( Arg: expression `)]
+		return has_type( Arg )
+	return false
+}
+
+def identifier_list
+	[identifier_list `, id]
+|	[id]
+
+#
+# Functions and methods
+#
+
+# Without a body, it is implemented outside of Go.
+def function_decl
+	[`func id signature]
+|	[`func id signature function_body]
+|	[`func id type_parameters signature]
+|	[`func id type_parameters signature function_body]
+
+def method_decl
+	[`func receiver id signature]
+|	[`func receiver id signature function_body]
+
+def receiver
+	[parameters]
+
+def function_body
+	[block]
+
+def signature
+	[parameters result]
+|	[parameters]
+
+# In func() (T), the parentheses are those of a list of results, not of a type.
+def result
+	[parameters]
+|	[type]
+	{
+		if match r1 [`( type `)]
+			reject
+	}
+
+# Either every parameter has a name or none has. In (a, b, c) they are types.
+def parameters
+	[`( `)]
+|	[`( parameter_list `,`? `)]
+|	[`( parameter_type_list `,`? `)]
+
+def parameter_list
+	[parameter_list `, parameter_decl]
+|	[parameter_decl]
+
+def parameter_decl
+	[identifier_list type]
+|	[identifier_list `... type]
+
+def parameter_type_list
+	[parameter_type_list `, parameter_type]
+|	[parameter_type]
+
+def parameter_type
+	[type]
+|	[`... type]
+
+def type_parameters
+	[`[ type_parameter_list `,`? `]]
+
+def type_parameter_list
+	[type_parameter_list `, type_parameter_decl]
+|	[type_parameter_decl]
+
+def type_parameter_decl
+	[identifier_list type_constraint]
+
+def type_constraint
+	[type_elem]
+
+#
+# Types
+#
+
+def type
+	[named_type]
+|	[type_lit]
+|	[pointer_type]
+|	[receive_chan_type]
+|	[`( type `)]
+
+def named_type
+	[type_name type_args]
+|	[type_name]
+
+# In []p.T, the name is p.T.
+def type_name
+	[Package: id `. Name: id]
+|	[id]
+
+def type_args
+	[`[ type_list `,`? `]]
+
+def type_list
+	[type_list `, type]
+|	[type]
+
+# These types can be used in an expression as they are. There, a pointer_type is
+# a unary_expr, and so is a receive_chan_type.
+def type_lit
+	[array_type]
+|	[slice_type]
+|	[struct_type]
+|	[function_type]
+|	[interface_type]
+|	[map_type]
+|	[chan_type]
+
+def array_type
+	[`[ expression `] type]
+
+def slice_type
+	[`[ `] type]
+
+def pointer_type
+	[`* type]
+
+def map_type
+	[`map `[ Key: type `] Value: type]
+
+def function_type
+	[`func signature]
+
+# The arrow goes with the leftmost chan it can, so chan <-chan T is a
+# chan<- (chan T).
+def chan_type
+	[`chan `<- type] :Send
+|	[`chan type]     :Both
+	{
+		if match r2 [receive_chan_type]
+			reject
+	}
+
+def receive_chan_type
+	[`<- `chan type]
+
+#
+# Struct types
+#
+
+def struct_type
+	[`struct `{ field_decl_semi<* field_decl? `}]
+
+def field_decl_semi
+	[field_decl SEMI]
+
+def field_decl
+	[identifier_list type]
+|	[identifier_list type tag]
+|	[embedded_field]
+|	[embedded_field tag]
+
+def embedded_field
+	[named_type]
+|	[`* named_type]
+
+def tag
+	[string_lit]
+
+#
+# Interface types
+#
+
+def interface_type
+	[`interface `{ interface_elem_semi<* interface_elem? `}]
+
+def interface_elem_semi
+	[interface_elem SEMI]
+
+def interface_elem
+	[method_elem]
+|	[type_elem]
+
+def method_elem
+	[id signature]
+
+def type_elem
+	[type_elem `| type_term]
+|	[type_term]
+
+def type_term
+	[type]
+|	[`~ type]
+
+#
+# Blocks and statements
+#
+
+def block
+	[`{ statement_list `}]
+
+# The semicolon after the last statement can be left out before a }, so only the
+# last statement can be without one. Before a case or a default it can't be, but
+# this accepts that too.
+def statement_list
+	[statement_semi<* statement?]
+
+# There is no going back over a statement once it is read. That keeps an error
+# cheap, however long the file. All that a statement can be inside of is a
+# function's body, and the parser has settled its choices before the { of one.
+# (Except in type T[P [len(f(func() { g(); }))]int] int, where it is still trying
+# P[...] as an array's length. That is an error here, and not in Go.) They aren't
+# settled before the { of a struct, as in T[struct{ a int }]{}, so there is no
+# commit after a field.
+def statement_semi
+	[statement SEMI] commit
+|	[SEMI] commit
+
+def statement
+	[declaration]
+|	[labeled_stmt]
+|	[simple_stmt]
+|	[go_stmt]
+|	[defer_stmt]
+|	[return_stmt]
+|	[break_stmt]
+|	[continue_stmt]
+|	[goto_stmt]
+|	[fallthrough_stmt]
+|	[block]
+|	[if_stmt]
+|	[switch_stmt]
+|	[type_switch_stmt]
+|	[select_stmt]
+|	[for_stmt]
+
+def labeled_stmt
+	[id `: statement]
+|	[id `:]
+
+def simple_stmt
+	[short_var_decl]
+|	[assignment]
+|	[inc_dec_stmt]
+|	[send_stmt]
+|	[expression_stmt]
+
+def short_var_decl
+	[identifier_list `:= expression_list]
+
+def assignment
+	[Left: expression_list `= Right: expression_list]
+|	[Left: expression assign_op Right: expression]
+
+def assign_op
+	[`+=] | [`-=] | [`|=] | [`^=] | [`*=] | [`/=]
+|	[`%=] | [`<<=] | [`>>=] | [`&=] | [`&^=]
+
+def inc_dec_stmt
+	[expression `++]
+|	[expression `--]
+
+def send_stmt
+	[Channel: expression `<- Value: expression]
+
+def expression_stmt
+	[expression]
+
+def go_stmt
+	[`go call_expr]
+
+def defer_stmt
+	[`defer call_expr]
+
+def return_stmt
+	[`return]
+|	[`return expression_list]
+
+def break_stmt
+	[`break]
+|	[`break id]
+
+def continue_stmt
+	[`continue]
+|	[`continue id]
+
+def goto_stmt
+	[`goto id]
+
+def fallthrough_stmt
+	[`fallthrough]
+
+#
+# The headers of if, switch and for statements
+#
+# After if x == T, a { opens the block, though T{ could also start a
+# composite_lit. See literal_name. If what follows then doesn't parse, the
+# parser would go back and try the composite_lit, and so accept
+# if x == T{} { }. Go doesn't, and wants parentheses around the T{}. Each of
+# these commits when it meets the {, so there is no going back.
+#
+
+def condition
+	[expression] commit
+
+def switch_tag
+	[expression] commit
+
+# The statement before the condition or the tag, or before or after the
+# condition of a for.
+def header_stmt
+	[simple_stmt] commit
+
+def init_stmt
+	[header_stmt SEMI]
+|	[SEMI]
+
+#
+# If statements
+#
+
+def if_stmt
+	[`if condition block]
+|	[`if condition block else_clause]
+|	[`if init_stmt condition block]
+|	[`if init_stmt condition block else_clause]
+
+def else_clause
+	[`else if_stmt]
+|	[`else block]
+
+#
+# Switch statements
+#
+
+def switch_stmt
+	[`switch `{ expr_case_clause<* `}]
+|	[`switch switch_tag `{ expr_case_clause<* `}]
+|	[`switch init_stmt `{ expr_case_clause<* `}]
+|	[`switch init_stmt switch_tag `{ expr_case_clause<* `}]
+
+def expr_case_clause
+	[`case expression_list `: statement_list]
+|	[`default `: statement_list]
+
+def type_switch_stmt
+	[`switch type_switch_guard `{ type_case_clause<* `}]
+|	[`switch init_stmt type_switch_guard `{ type_case_clause<* `}]
+
+# There can be only one name. A list is read here so that, like in a
+# short_var_decl, the parser doesn't have to choose before the :=.
+def type_switch_guard
+	[primary_expr `. `( `type `)]
+|	[identifier_list `:= primary_expr `. `( `type `)]
+	{
+		if !match r1 [id]
+			reject
+	}
+
+# A nil is a type_name.
+def type_case_clause
+	[`case type_list `: statement_list]
+|	[`default `: statement_list]
+
+#
+# Select statements
+#
+
+def select_stmt
+	[`select `{ comm_clause<* `}]
+
+def comm_clause
+	[`case comm_stmt `: statement_list]
+|	[`default `: statement_list]
+
+def comm_stmt
+	[send_stmt]
+|	[receive_stmt]
+
+def receive_stmt
+	[identifier_list `:= expression]
+|	[expression_list `= expression]
+|	[expression]
+
+#
+# For statements
+#
+
+def for_stmt
+	[`for block]
+|	[`for condition block]
+|	[`for for_clause block]
+|	[`for range_clause block]
+
+def for_clause
+	[Init: header_stmt? SEMI Condition: condition? SEMI Post: header_stmt?]
+
+def range_clause
+	[identifier_list `:= `range expression] commit
+|	[expression_list `= `range expression] commit
+|	[`range expression] commit
+
+#
+# Expressions
+#
+
+left `||
+left `&&
+left `== , `!= , `< , `<= , `> , `>=
+left `+ , `- , `| , `^
+left `* , `/ , `% , `<< , `>> , `& , `&^
+
+def expression_list
+	[expression_list `, expression]
+|	[expression]
+
+def expression
+	[unary_expr]
+|	[Left: expression `|| Right: expression]
+|	[Left: expression `&& Right: expression]
+|	[Left: expression `== Right: expression]
+|	[Left: expression `!= Right: expression]
+|	[Left: expression `< Right: expression]
+|	[Left: expression `<= Right: expression]
+|	[Left: expression `> Right: expression]
+|	[Left: expression `>= Right: expression]
+|	[Left: expression `+ Right: expression]
+|	[Left: expression `- Right: expression]
+|	[Left: expression `| Right: expression]
+|	[Left: expression `^ Right: expression]
+|	[Left: expression `* Right: expression]
+|	[Left: expression `/ Right: expression]
+|	[Left: expression `% Right: expression]
+|	[Left: expression `<< Right: expression]
+|	[Left: expression `>> Right: expression]
+|	[Left: expression `& Right: expression]
+|	[Left: expression `&^ Right: expression]
+
+# In <-chan T, the arrow is part of the type, but <-chan T(x) receives from what
+# chan T(x) gives.
+#
+# The reducefirst is what makes a { after a name open a block. See literal_name.
+def unary_expr reducefirst
+	[primary_expr]
+|	[receive_chan_type]
+|	[`+ Operand: unary_expr]
+|	[`- Operand: unary_expr]
+|	[`! Operand: unary_expr]
+|	[`^ Operand: unary_expr]
+|	[`* Operand: unary_expr]
+|	[`& Operand: unary_expr]
+|	[`<- Operand: unary_expr]
+	{
+		if match r2 [chan_type]
+			reject
+	}
+
+# A type takes all that it can of what follows it: the .T of []p.T, the [K] of
+# []T[K], and the (x) of func()(x), which is a result. The rejects keep the
+# parser from also trying these as a selector, an index and a call. Each would
+# double the work of getting to an error after it.
+def primary_expr
+	[operand]
+|	[primary_expr selector]
+	{
+		if match r1 [Type: type_lit] {
+			if !match Type [struct_type] && !match Type [interface_type]
+				reject
+		}
+	}
+|	[primary_expr index]
+	{
+		if match r1 [type_lit]
+			reject
+	}
+|	[primary_expr slice]
+|	[primary_expr type_assertion]
+|	[call_expr]
+
+def call_expr
+	[primary_expr arguments]
+	{
+		if match r1 [`func parameters]
+			reject
+	}
+
+def selector
+	[`. id]
+
+# One index, or a list of type arguments.
+def index
+	[`[ expression_list `,`? `]]
+
+def slice
+	[`[ Low: expression? `: High: expression? `]]
+|	[`[ Low: expression? `: High: expression `: Max: expression `]]
+
+def type_assertion
+	[`. `( type `)]
+
+def arguments
+	[`( `)]
+|	[`( expression_list `,`? `)]
+|	[`( expression_list `... `,`? `)]
+
+# A type followed by a { is a composite_lit, and a function's type followed by
+# one is a function_lit, so they are before type_lit. The type of a composite_lit
+# that is only a name is a different matter. See literal_name.
+def operand
+	[basic_lit]
+|	[id]
+|	[`( expression `)]
+|	[composite_lit]
+|	[function_lit]
+|	[type_lit]
+
+def basic_lit
+	[int_lit]
 |	[float_lit]
 |	[imaginary_lit]
 |	[rune_lit]
 |	[string_lit]
 
-def stmt
-	[item+ SEMI]
+def function_lit
+	[function_type function_body]
 
-def program
-	[BOM? stmt*]
+#
+# Composite literals
+#
+
+def composite_lit
+	[literal_type literal_value]
+
+def literal_type
+	[struct_type]
+|	[array_type]
+|	[`[ `... `] type]
+|	[slice_type]
+|	[map_type]
+|	[literal_name]
+
+# A name, T or p.T, that might have type arguments.
+#
+# After if x == T, a { opens the block of the if, unless parentheses or brackets
+# are open. The reducefirst of unary_expr makes the parser take the name as a
+# whole expression first, which leads to the block there. Anywhere else no { can
+# follow an expression, so that fails at once, and it takes the name as this.
+def literal_name
+	[primary_expr]
+	{
+		Name: primary_expr = r1
+		if match Name [P: primary_expr index]
+			Name = P
+		if match Name [P: primary_expr selector]
+			Name = P
+		if !match Name [id]
+			reject
+	}
+
+def literal_value
+	[`{ `}]
+|	[`{ element_list `,`? `}]
+
+def element_list
+	[element_list `, keyed_element]
+|	[keyed_element]
+
+def keyed_element
+	[element]
+|	[Key: element `: Value: element]
+
+def element
+	[expression]
+|	[literal_value]

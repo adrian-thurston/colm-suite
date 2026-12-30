@@ -1,0 +1,4 @@
+rule :
+  target [all]
+  prerequisite [a]
+  recipe [cmd]

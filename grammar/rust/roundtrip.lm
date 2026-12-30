@@ -1,0 +1,13 @@
+#
+# Parse a Rust program and print it back, unchanged.
+#
+
+include 'rust.lm'
+
+parse P: program[ stdin ]
+if !P {
+	send stderr [ "failed to parse input: " error "\n" ]
+	exit( 1 )
+}
+
+print( P )

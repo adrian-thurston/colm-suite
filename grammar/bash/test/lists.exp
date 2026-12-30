@@ -1,0 +1,127 @@
+command
+  name a
+command
+  name b
+command
+  name a
+&
+command
+  name b
+&
+command
+  name a
+|
+command
+  name b
+|&
+command
+  name c
+command
+  name a
+&&
+command
+  name b
+||
+command
+  name c
+&&
+command
+  name d
+command
+  name a
+&&
+command
+  name b
+|
+command
+  name c
+||
+prefix !
+command
+  name d
+prefix !
+command
+  name a
+|
+command
+  name b
+prefix !
+prefix !
+command
+  name a
+prefix time
+command
+  name a
+|
+command
+  name b
+prefix time -p
+command
+  name a
+prefix time --
+command
+  name a
+prefix time
+prefix !
+command
+  name a
+prefix !
+prefix time -p --
+command
+  name a
+prefix time
+group
+  command
+    name a
+prefix time
+prefix !
+command
+  name a
+|
+command
+  name b
+|
+command
+  name c
+command
+  name a
+&&
+command
+  name b
+||
+command
+  name c
+command
+  name a
+command
+  name b
+group
+  command
+    name a
+&&
+subshell
+  command
+    name b
+||
+command
+  name c
+&
+subshell
+  command
+    name a
+|
+group
+  command
+    name b
+|
+command
+  name c
+if
+  command
+    name a
+then
+  command
+    name b
+&&
+command
+  name c

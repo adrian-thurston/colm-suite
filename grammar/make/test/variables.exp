@@ -1,0 +1,125 @@
+comment [# The flavors of assignment.]
+assignment
+  recursive = [a b]
+assignment
+  simple := [a]
+assignment
+  posix ::= [b]
+assignment
+  immediate :::= [c]
+assignment
+  append += [d]
+assignment
+  conditional ?= [e]
+assignment
+  shell != [echo f]
+assignment
+  tight = [a]
+assignment
+  empty = []
+assignment
+  empty_simple := []
+assignment
+  indented = [with a tab]
+comment [# Comments and escapes.]
+assignment
+  comment = [value ]
+assignment
+  hash = [a\#b]
+assignment
+  backslash = [a\\]
+assignment
+  backslash_ref = [\$(simple)\$$]
+    variable simple
+assignment
+  colon = [a:b=c;d | e]
+assignment
+  join = [one \
+	two \
+  three]
+assignment
+  join_none = [one$\
+   two]
+assignment
+  even = [ends in a backslash\\]
+assignment
+  after = [1]
+comment [# Names.]
+assignment
+  c++ = [1]
+assignment
+  c++ += [2]
+assignment
+  a-b.c/d%e = [3]
+assignment
+  $(simple)_x = [4]
+    variable simple
+assignment
+  x_$(simple)_$(posix) := [5]
+    variable simple
+    variable posix
+assignment
+  ${simple}$(posix) = [6]
+    variable simple
+    variable posix
+assignment
+  what? = [7]
+assignment
+  not != [true]
+comment [# Variables with the names of directives.]
+assignment
+  include = [1]
+assignment
+  export = [2]
+assignment
+  define = [3]
+assignment
+  endif = [4]
+assignment
+  else := [5]
+assignment
+  ifdef += [6]
+assignment
+  override ?= [7]
+assignment
+  vpath = [8]
+comment [# Modifiers.]
+assignment
+  modifier override
+  o = [1]
+assignment
+  modifier export
+  e = [1]
+assignment
+  modifier private
+  p = [1]
+assignment
+  modifier export
+  modifier override
+  modifier private
+  oep := [1]
+assignment
+  modifier override
+  export := [2]
+assignment
+  modifier export
+  indented = [1]
+comment [# Directives.]
+export
+export
+  variable [simple]
+export
+  variable [$(simple)]
+  variable [posix]
+    variable simple
+unexport
+unexport
+  variable [simple]
+  variable [posix]
+undefine
+  simple
+undefine
+  modifier override
+  posix
+undefine
+  a name with blanks

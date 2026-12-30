@@ -1,0 +1,28 @@
+fn f() {}
+fn f() { let x = ; }
+fn f() { a b }
+fn f() { (1, 2 }
+fn f() { if a { b: 1 } {} }
+fn f() { if a == S { b: 1 } {} }
+fn f() { if (a == S { b: 1 }) {} }
+fn f() { a == b == c; }
+fn f() { x < y > z; }
+fn f() { let x = let y = 1; }
+fn f() { let x = y && let z = 1; }
+fn f() { match x { 1 = 2 } }
+fn f() { match x { a if let b = c => 2 } }
+fn f() { let s = "abc; }
+fn f() { let s = r##"abc"#; }
+fn f() { let s = r#"abc"#; }
+fn f() { /* /* open */ }
+fn f() { /* /* closed */ */ }
+fn f() { &raw const x; &raw const; }
+struct S { a: }
+struct S { a: Vec<Vec<u8> }
+struct S { a: Vec<Vec<u8>> }
+enum E { A B }
+unions U { a: u8 }
+union U { a: u8 }
+impl for X {}
+fn f() { let c = || a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r + s t; }
+fn f() { m!(( ]); }

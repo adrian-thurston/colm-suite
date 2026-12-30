@@ -1,0 +1,9 @@
+
+{
+	"name": "colm",
+	"tags" : [ "parser", [1,-2.50e+3 ], {} ],
+	"on": true, "off": false,
+	"nested": { "a": { "b": null }, "c": [] },
+	"name": 0
+}
+

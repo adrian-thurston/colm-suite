@@ -32,10 +32,6 @@ dist_doc_DATA += ragel.vim
 endif
 
 EXTRA_DIST = colm.vim ragel.vim sedsubst CMakeLists.txt
-
-# The grammars that cases in test/colm.d include.
-EXTRA_DIST += grammar/json/json.lm
-
 ACLOCAL_AMFLAGS = -I m4
 
 export CC CFLAGS

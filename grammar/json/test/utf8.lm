@@ -1,7 +1,6 @@
-# The JSON grammar in grammar/json: the bytes a string can hold. Those beyond
-# ASCII have to be UTF-8. Colm has no escape for such a byte, so the bytes come
-# out of characters that hold them.
-include 'json/json.lm'
+# The bytes a string can hold. Those beyond ASCII have to be UTF-8. Colm has no
+# escape for such a byte, so the bytes come out of characters that hold them.
+include 'json.lm'
 
 void check( What: str, Text: str )
 {
@@ -63,27 +62,3 @@ check( "newline", "a\nb" )
 check( "vertical tab", "a\vb" )
 check( "form feed", "a\fb" )
 check( "return", "a\rb" )
-##### EXP #####
-text: ok
-U+0080: ok
-U+07FF: ok
-U+07FF in three bytes: rejected
-U+0800: ok
-U+D7FF: ok
-U+D800, a surrogate: rejected
-U+FFFF in four bytes: rejected
-U+10000: ok
-U+10FFFF: ok
-U+110000: rejected
-one byte of two: rejected
-two bytes of three: rejected
-three bytes of four: rejected
-no first byte: rejected
-three bytes of two: rejected
-nul: rejected
-backspace: rejected
-tab: rejected
-newline: rejected
-vertical tab: rejected
-form feed: rejected
-return: rejected

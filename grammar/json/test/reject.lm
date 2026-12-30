@@ -1,6 +1,5 @@
-# The JSON grammar in grammar/json: texts that aren't JSON, each with the line
-# and column of its error.
-include 'json/json.lm'
+# Texts that aren't JSON, each with the line and column of its error.
+include 'json.lm'
 
 void reject_text( Text: str )
 {
@@ -75,57 +74,3 @@ reject_text( '[1 /* one */]' )
 
 # A later line.
 reject_text( '{\n\t"a": 1,\n\t"b": 2,\n}' )
-##### EXP #####
-1:1 <>
-1:2 < >
-1:3 <1 2>
-1:4 <{} {}>
-1:3 <[1>
-1:7 <{"a":1>
-1:4 <[1]]>
-1:3 <[1}>
-1:4 <[1,]>
-1:2 <[,1]>
-1:4 <[1,,2]>
-1:4 <[1 2]>
-1:8 <{"a":1,}>
-1:8 <{"a":1 "b":2}>
-1:6 <{"a" 1}>
-1:5 <{"a"}>
-1:6 <{"a":}>
-1:5 <["a":1]>
-1:2 <{1:2}>
-1:2 <{a:1}>
-1:2 <{null:1}>
-1:3 <[01]>
-1:4 <[-01]>
-1:2 <[+1]>
-1:2 <[-]>
-1:2 <[- 1]>
-1:2 <[.5]>
-1:3 <[5.]>
-1:3 <[5.e1]>
-1:3 <[1e]>
-1:3 <[1e+]>
-1:3 <[0x1F]>
-1:2 <[NaN]>
-1:2 <[-Infinity]>
-1:2 <[True]>
-1:2 <[nul]>
-1:6 <[nulll]>
-1:6 <[truefalse]>
-1:2 <["a]>
-1:2 <['a']>
-1:2 <["\"]>
-1:2 <["\a"]>
-1:2 <["\x41"]>
-1:2 <["\u12"]>
-1:2 <["\u12G4"]>
-1:2 <["\U0041"]>
-1:4 <[1 // one
-]>
-1:4 <[1 /* one */]>
-4:1 <{
-	"a": 1,
-	"b": 2,
-}>

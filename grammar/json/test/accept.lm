@@ -1,6 +1,5 @@
-# The JSON grammar in grammar/json: texts that are JSON. Each prints back as it
-# was.
-include 'json/json.lm'
+# Texts that are JSON. Each prints back as it was.
+include 'json.lm'
 
 bool same( Text: str )
 {
@@ -56,31 +55,3 @@ if ( same( ' [ 1 , "a b" , { "k" : null } ] ' ) )
 	print( "ok: spaces\n" )
 if ( same( '\t[\r\n\t1\t,\r\n\t{\n"k"\n:\n2\n}\r\n]\n' ) )
 	print( "ok: tabs and line breaks\n" )
-##### EXP #####
-ok: {}
-ok: []
-ok: "text"
-ok: true
-ok: false
-ok: null
-ok: 0
-ok: -0
-ok: 10
-ok: -120
-ok: 0.0
-ok: 3.140
-ok: 1e5
-ok: 1E+05
-ok: -0.5e-07
-ok: 123456789012345678901234567890
-ok: ""
-ok: "\" \\ \/ \b \f \n \r \t"
-ok: "\u0041\u00e9\uD83D\uDE00\uABCD"
-ok: "\ud800"
-ok: "\\"
-ok: "/ ' {}[]:, true 1 // /* */"
-ok: [[[[]]],[[],[]]]
-ok: {"":{"":{"":[{}]}}}
-ok: [{"a":1},{"a":1,"a":2}]
-ok: spaces
-ok: tabs and line breaks

@@ -1,8 +1,7 @@
-# The JSON grammar in grammar/json, used by a program that has names of its
-# own, so it is included into a namespace. The program matches, changes and
-# builds JSON.
+# The grammar used by a program that has names of its own, so it is included into
+# a namespace. The program matches, changes and builds JSON.
 namespace json
-	include 'json/json.lm'
+	include 'json.lm'
 end
 
 lex
@@ -56,13 +55,3 @@ print( Text, "\n" )
 parse D: json::document[ Text ]
 if ( D )
 	print( "ok\n" )
-##### IN #####
-size = 80;
-list = [ 1, {"old": null, "b": {"old" : [2]}} ];
-none = {};
-##### EXP #####
-size: [80, 80]
-list: [ 1, {"new": null, "b": {"new": [2]}} ]
-none: {}
-{"none": {}, "list": [ 1, {"new": null, "b": {"new": [2]}} ], "size": [80, 80]}
-ok

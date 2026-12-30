@@ -19,7 +19,9 @@
 #
 # An error in a statement makes the parser try the other ways to read what came
 # before it in the statement, and in the statements around that. This takes a
-# second or two when a whole minified file is one statement.
+# second or two when a whole minified file is one statement. In arrays nested in
+# each other, or assignments in parentheses, the time nearly doubles with each
+# level, and is about a second at 16.
 #
 # The grammar takes some programs that JavaScript doesn't:
 #

@@ -1,0 +1,173 @@
+=== ok: a file with no newline at the end
+package p
+=== ok: an import at the end, with no newline
+package p; import "a"
+=== ok: a declaration at the end, with no newline
+package p; import "a"; var x = 1
+=== ok: a line comment at the end, with no newline
+package p; var x = 1 // comment
+=== ok: a comment before the package clause
+/* a
+   b */ // c
+
+package p
+=== ok: Windows line ends
+package p
+import "a"
+func f() {
+	x := 1 // comment
+	return
+}
+=== ok: a block over two lines after a comment over two lines
+package p
+func f() { a() /*
+*/ b() }
+=== ok: two parameters of a type that is unnamed
+package p; func f(T, func(a, b T), struct{ c, d int })
+=== ok: a result in parentheses, and then a body
+package p; var f = func() (T) { return x }
+=== ok: a literal with a type that has type arguments, over two lines
+package p; var x = List[struct { a int; b int }]{
+	{1, 2},
+}
+=== ok: a comment inside of a declaration of a literal
+package p; var x = []int{1, /* two */ 2, // three
+	3}
+=== error 1:20: too many characters
+package p; var x = 'aa'
+=== error 1:20: too few hexadecimal digits in a rune
+package p; var x = '\xa'
+=== error 1:20: too few octal digits in a rune
+package p; var x = '\0'
+=== error 1:20: an octal value past 255
+package p; var x = '\400'
+=== error 1:20: a surrogate half in a rune
+package p; var x = '\uDFFF'
+=== error 1:20: past the last character
+package p; var x = '\U00110000'
+=== error 1:20: a double quote escaped in a rune
+package p; var x = '\"'
+=== error 1:20: an empty rune
+package p; var x = ''
+=== error 1:20: a quote that isn't escaped
+package p; var x = '''
+=== error 1:20: a surrogate half in a string
+package p; var x = "\uD800"
+=== error 1:20: past the last character, in a string
+package p; var x = "\U00110000"
+=== error 1:20: a single quote escaped in a string
+package p; var x = "\'"
+=== error 1:20: an unknown escape
+package p; var x = "\z"
+=== error 1:20: a newline in a string
+package p; var x = "a
+b"
+=== error 1:20: a string that isn't closed
+package p; var x = "a\"
+=== error 1:20: a raw string that isn't closed
+package p; var x = `a
+=== error 1:22: _ must separate successive digits
+package p; var x = 42_
+=== error 1:21: only one _ at a time
+package p; var x = 4__2
+=== error 1:21: _ must separate successive digits, after the prefix
+package p; var x = 0_xBadFace
+=== error 1:23: not a binary digit
+package p; var x = 0b12
+=== error 1:21: not an octal digit
+package p; var x = 08
+=== error 1:20: a hexadecimal fraction with no exponent
+package p; var x = 0x1.8
+=== error 1:20: a hexadecimal number and a dot, before a name
+package p; var x = 0xbad.
+	y
+=== error 1:23: a hexadecimal exponent on a decimal number
+package p; var x = 1.5p1
+=== error 1:22: a comment that isn't closed
+package p; var x = y /* z
+=== error 1:1: no package clause
+import "a"
+=== error 1:1: nothing at all
+
+=== error 1:23: two declarations on a line, with no semicolon
+package p; import "a" import "b"
+=== error 1:23: an import after a declaration
+package p; var x int; import "a"
+=== error 1:12: a statement outside of a function
+package p; x := 1
+=== error 1:11: a semicolon with nothing before it
+package p;;
+=== error 2:1: a brace on the next line, where a semicolon goes before it
+package p; func f()
+{
+}
+=== error 3:1: an else on the next line
+package p; func f() { if x {
+}
+else {
+} }
+=== error 2:3: no comma before the end of a list over two lines
+package p; var x = f(1,
+	2
+)
+=== error 2:2: a newline before an operator
+package p; var x = 1
+	+ 2
+=== error 1:27: two statements on a line, with no semicolon
+package p; func f() { a() b() }
+=== error 1:35: a composite literal in the header of an if
+package p; func f() { if x == T{1}{ } }
+=== error 1:36: a composite literal in the header of a for
+package p; func f() { for range T{}{ } }
+=== error 1:32: a composite literal in the init statement of an if
+package p; func f() { if x := T{1}; x.a { } }
+=== error 1:32: a composite literal as the tag of a switch
+package p; func f() { switch T{1}{ } }
+=== error 1:33: a composite literal in the first statement of a for
+package p; func f() { for x := T{1}; x.a; { } }
+=== error 1:42: a composite literal in the last statement of a for
+package p; func f() { for ; x.a; x = T{1}{ } }
+=== ok: composite literals in parentheses, brackets and calls, in headers
+package p; func f() { if x := (T{1}); g(T{1}) { }; for a[T{1}] { }; switch (T{1}) { } }
+=== error 1:24: a call can't be the type of a composite literal
+package p; var x = (f(){1})
+=== error 1:25: a value can't be the type of a composite literal
+package p; var x = f((T){1})
+=== error 1:27: a parameter with a name and one without
+package p; func f(a int, b.c)
+=== error 1:19: no length for an array outside of a literal
+package p; var x [...]int
+=== error 1:23: a constant with a type but no value
+package p; const x int
+=== error 1:27: go needs a call
+package p; func f() { go x}
+=== error 1:34: defer needs a call that isn't in parentheses
+package p; func f() { defer (f())}
+=== error 1:27: only names can be declared
+package p; func f() { a.b := 1 }
+=== error 1:28: a list on the left of +=
+package p; func f() { a, b += 1 }
+=== error 1:26: assignments aren't expressions
+package p; func f() { g(x=1) }
+=== error 1:28: nor is ++
+package p; func f() { x = y++ }
+=== error 1:31: .(type) outside of a switch
+package p; func f() { x := y.(type) }
+=== error 1:46: a type switch that declares two names
+package p; func f() { switch a, b := x.(type){ } }
+=== error 1:37: else needs a block or an if
+package p; func f() { if x { } else return }
+=== error 1:32: a statement before the first case
+package p; func f() { switch { x; } }
+=== error 1:27: a keyword as a name
+package p; func f(x, func int)
+=== error 1:24: a slice with no last index
+package p; var x = a[1::3]
+=== error 1:20: ~ outside of a constraint
+package p; var x = ~y
+=== error 1:19: an empty list of type parameters
+package p; func f[]()
+=== error 1:24: type parameters on a method
+package p; func (t T) f[P any]() { }
+=== error 1:19: a function with no parameter list
+package p; func f { }

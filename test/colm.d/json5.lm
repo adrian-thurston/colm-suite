@@ -1,0 +1,68 @@
+# The JSON grammar in grammar/json, used by a program that has names of its
+# own, so it is included into a namespace. The program matches, changes and
+# builds JSON.
+namespace json
+	include 'json/json.lm'
+end
+
+lex
+	token string /[a-z]+/
+	literal `= `;
+	ignore /[ \t\n]+/
+end
+
+# A setting, whose value is JSON.
+def setting
+	[string `= json::value `;]
+
+def settings
+	[setting*]
+
+parse S: settings[ stdin ]
+if ( ! S ) {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+All: json::members = nil
+
+for P: setting in S {
+	V: json::value = P.value
+
+	# A name matched by its text, at any depth.
+	for M: json::member in V {
+		if match M ["\"old\"" ":" Old: json::value]
+			M = cons json::member ["\"new\": " Old]
+	}
+
+	# Each number doubled up in an array.
+	if match V [N: json::number]
+		V = cons json::value "\[[N], [N]\]"
+
+	print( $P.string, ": ", $V, "\n" )
+
+	Name: json::string = make_token( typeid<json::string>, '"' + $P.string + '"' )
+	Next: json::member = cons json::member [Name ": " V]
+	if ( All )
+		All = cons json::members [Next ", " All]
+	else
+		All = cons json::members [Next]
+}
+
+Text: str = $( cons json::object ["{" All "}"] )
+print( Text, "\n" )
+
+# What it built is JSON.
+parse D: json::document[ Text ]
+if ( D )
+	print( "ok\n" )
+##### IN #####
+size = 80;
+list = [ 1, {"old": null, "b": {"old" : [2]}} ];
+none = {};
+##### EXP #####
+size: [80, 80]
+list: [ 1, {"new": null, "b": {"new": [2]}} ]
+none: {}
+{"none": {}, "list": [ 1, {"new": null, "b": {"new": [2]}} ], "size": [80, 80]}
+ok

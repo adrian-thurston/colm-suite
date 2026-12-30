@@ -475,6 +475,11 @@ EXTRA_DIST = \
 	itercall1.lm \
 	itercall2.lm \
 	itercall3.lm \
+	json1.lm \
+	json2.lm \
+	json3.lm \
+	json4.lm \
+	json5.lm \
 	lhs1.lm \
 	liftattrs.lm \
 	list1.lm \

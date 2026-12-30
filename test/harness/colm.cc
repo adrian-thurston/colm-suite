@@ -41,6 +41,10 @@
  * configured with --enable-pool-malloc, which leaves the runtime's own counts
  * at zero.
  *
+ * Each case is compiled with -I naming grammar/, so it can test a grammar kept
+ * there: include 'json/json.lm'. Such a grammar goes in EXTRA_DIST in the top
+ * Makefile.am, since the cases run from the release tarball too.
+ *
  * colmCompile and colmRun build these steps for the manual suite too.
  */
 
@@ -301,6 +305,8 @@ void enumerateColm( const Config &config, const Selection &sel, JobList &jobs )
 		}
 
 		ColmProgram prog;
+		prog.comp.push_back( "-I" );
+		prog.comp.push_back( joinPath( config.topSrcdir, "grammar" ) );
 		prog.text = noEol( cf.preamble );
 		prog.hasCall = section( cf, "CALL", 0, prog.call );
 		prog.hasHost = section( cf, "HOST", 0, prog.host );
@@ -308,8 +314,10 @@ void enumerateColm( const Config &config, const Selection &sel, JobList &jobs )
 		prog.hasCompErr = section( cf, "COMP_ERR", 0, prog.compErr );
 
 		std::string body;
-		if ( section( cf, "COMP", 0, body ) )
-			prog.comp = splitWords( body );
+		if ( section( cf, "COMP", 0, body ) ) {
+			Words words = splitWords( body );
+			prog.comp.insert( prog.comp.end(), words.begin(), words.end() );
+		}
 
 		if ( prog.hasReducer && !prog.hasHost ) {
 			job->error( "a REDUCER section needs a HOST" );

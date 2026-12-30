@@ -113,6 +113,11 @@ once for each `EXP`, and the Nth of each of these sections describes the Nth
 run. Anywhere in the file, a line that ends in `--noeol` is taken without
 `--noeol` and without its newline.
 
+Each case is compiled with `-I` naming `grammar/`, so a case can test a grammar
+kept there, as `json1.lm` does with `include 'json/json.lm'`. List the
+grammar's file in `EXTRA_DIST` in the top `Makefile.am`, since the tests run
+from the release tarball too.
+
 A case with a `COMP_ERR` section is a program colm must reject. It passes when
 colm exits with 1 and its error output is the section, read without the
 `working/NAME.lm:` that colm puts in front of each `line:col`. Colm must also

@@ -1,0 +1,21 @@
+? plain
+: value
+? - a
+  - b
+: - c
+  - d
+? |
+  block
+  key
+: x: y
+? no value
+? also none
+?
+: no key
+: neither key nor question mark
+?
+? nested:
+    ? deep
+    : er
+:
+last: end

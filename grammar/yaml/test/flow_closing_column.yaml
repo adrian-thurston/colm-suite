@@ -1,0 +1,6 @@
+key: [
+  a, b
+]
+other: {
+  a: b
+}

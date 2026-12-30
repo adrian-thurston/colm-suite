@@ -1,0 +1,1227 @@
+#
+# YAML 1.2.
+#
+# A program includes this file, makes a context for the parse with new_yaml(),
+# and parses a yaml::start:
+#
+#   include 'yaml.lm'
+#
+#   Yaml: yaml = new_yaml()
+#   parse Stream: yaml::start( Yaml )[ stdin ]
+#
+# Each parse needs a context of its own. parseyaml.lm is an example.
+#
+# The structure of YAML's block collections is in the columns their entries
+# start at. The scanner keeps the open collections in a stack, and gives the
+# parser tokens with no text, such as seq_begin, key_begin and block_end, where
+# collections and keys start and end. Printing a tree still gives back the text
+# it was parsed from.
+#
+# Not covered:
+#
+#  * What a document means. Tags aren't resolved, a tag's handle and an alias's
+#    anchor may be undefined, and a mapping may have a key twice. Scalars are
+#    left as written, with their escapes and line folds.
+#  * A flow collection that is an implicit key, as in `[a, b]: c`, can have
+#    others inside it to a depth of two only.
+#  * The limit of 1024 characters on an implicit key isn't checked.
+#  * A carriage return on its own isn't a line break. One before a newline is
+#    part of the line break.
+#  * A stream of nothing but white space and comments has no documents. Its tree
+#    is empty, so printing it doesn't give the comments back.
+#
+# One thing is allowed that the YAML spec doesn't allow: the bracket that
+# closes a flow collection can be at the column of the block collection it is
+# in, as most parsers allow:
+#
+#   key: [
+#     a, b
+#   ]
+#
+
+# The lines of a quoted scalar.
+namespace quoted
+	lex
+		# A line break, and the spaces that the next line starts with.
+		token line_break /'\r'? '\n' ' '*/
+		token text /[^\r\n]+/
+	end
+
+	def line
+		[line_break text]
+	|	[line_break]
+
+	def lines
+		[text line*]
+end
+
+context yaml
+	#
+	# The open block collections, innermost first. Each is held as a level,
+	# made from the column C its entries are at, counting from 0: 4 * C for a
+	# mapping and 4 * C + 2 for a sequence. A sequence can be the value of a
+	# mapping's key at the mapping's own column, so it is the deeper of the
+	# two. The level between them, 4 * C + 1, is on top of a mapping's while an
+	# explicit key, `? key`, waits for its value.
+	#
+	Levels: list<int>
+
+	#
+	# The open flow collections, innermost first. In a flow sequence, an entry
+	# can be a pair, `key: value`, when the key and the `:` are on one line. So
+	# a sequence is held as the line its current entry started on, or as 0
+	# before the entry starts. It is 0 - 1 when the entry starts with `?`,
+	# which lifts the limit. A mapping is always 0 - 2.
+	#
+	Flows: list<int>
+
+	# Set from a document's start, marked by `---` or not, to the `...` that
+	# ends it.
+	InDocument: bool
+
+	# Set by a %YAML directive, until the `---` after it.
+	HaveVersion: bool
+
+	# Set from the start of an implicit key to the `:` after it.
+	InKey: bool
+
+	# Set in a flow collection after a quoted scalar or a nested collection. A
+	# `:` that follows one of them doesn't need a space after it.
+	AfterJson: bool
+
+	# The last line with a token on it that a block collection can't start
+	# after, on the same line, such as the `:` after an implicit key.
+	ClosedLine: int
+
+	# The last line that has a tab between its tokens, and the column of the
+	# first. Tabs don't indent.
+	TabLine: int
+	TabColumn: int
+
+	# The length of the byte order mark that the stream starts with, or 0.
+	Bom: int
+
+	# For the block scalar being read: whether the line it starts on has ended,
+	# its indentation, or 0 - 1 until a line that isn't blank sets it, that many
+	# spaces, and the spaces in the longest blank line before the one that sets
+	# it.
+	HaveHeader: bool
+	Indent: int
+	Spaces: str
+	BlankIndent: int
+
+	# Where a comment that ends a plain scalar starts, counted in bytes.
+	CommentPos: int
+
+	# Set when the scanner reaches the end of the input.
+	AtEof: bool
+
+	#
+	# Characters. UTF-8 is read as bytes.
+	#
+	rl nl /'\r'? '\n'/
+	rl ws /[ \t]/
+	rl ctl /0..8 | 10..31 | 127/
+
+	# Anything but white space and control characters.
+	rl ns_char /^( ctl | ws )/
+	rl flow_char /[,\[\]{}]/
+	rl uri_char /[0-9A-Za-z\-#;\/?:@&=+$,_.!~*'()\[\]] | '%' xdigit{2}/
+	rl tag_char /uri_char - ( flow_char | '!' )/
+
+	#
+	# A line of a plain scalar. A `:` is part of it when the next character is
+	# too, and a `#` when the one before it isn't white space. Inside a flow
+	# collection, the characters that make up flow collections end it.
+	#
+	rl bom /0xef 0xbb 0xbf/
+	rl indicator /[\-?:,\[\]{}#&*!|>'"%@`]/
+
+	# The first character of most plain scalars, or the first byte or two of it.
+	rl plain_first
+		/( ns_char - ( indicator | 0xef ) ) | 0xef ( ^0xbb | 0xbb ^0xbf )/
+
+	rl plain_char /ns_char - [:#]/
+	rl plain_part /':'* plain_char | ':'+ '#'/
+	rl plain_rest /( '#' | ws* plain_part )*/
+	rl plain_line /( plain_first | [\-?:] ( plain_part | '#' ) ) plain_rest/
+
+	rl flow_plain_char /plain_char - flow_char/
+	rl flow_plain_part /':'* flow_plain_char | ':'+ '#'/
+	rl flow_plain_rest /( '#' | ws* flow_plain_part )*/
+	rl flow_plain_line
+		/( plain_first | [\-?:] ( flow_plain_part | '#' ) ) flow_plain_rest/
+
+	# A line of one that ends with a `:` of its own, and the `:` after it.
+	rl flow_plain_colon /flow_plain_line ws* ':' ':'+ | [\-?:] ':'+/
+	rl flow_plain_rest_colon /flow_plain_part flow_plain_rest ws* ':' ':'+/
+
+	#
+	# Quoted scalars, on one line and on more than one.
+	#
+	rl escape
+		/'\\' ( [0abt\tnvfre "\/\\N_LP] | 'x' xdigit{2} | 'u' xdigit{4} | 'U' xdigit{8} )/
+	rl double_char /^( ctl | ["\\] ) | escape/
+	rl double_line /'"' double_char* '"'/
+	rl double_lines /'"' double_char* ( '\\'? nl double_char* )+ '"'/
+
+	rl single_char /^( ctl | "'" ) | "''"/
+	rl single_line /"'" single_char* "'"/
+	rl single_lines /"'" single_char* ( nl single_char* )+ "'"/
+
+	#
+	# Node properties and aliases.
+	#
+	rl anchor_text /'&' ( ns_char - flow_char )+/
+	rl alias_text /'*' ( ns_char - flow_char )+/
+	rl tag_text
+		/'!<' uri_char+ '>' | '!' ( [0-9A-Za-z\-]* '!' )? tag_char+ | '!'/
+
+	#
+	# An implicit key, which is on one line, and the `:` after it. In a key that
+	# is a flow collection, the brackets have to balance, but for those in quoted
+	# scalars. A quote in a word doesn't start one. There is a pattern for each
+	# depth of nesting.
+	#
+	rl key_word /( ns_char - ( flow_char | [:"'] ) ) ( ns_char - ( flow_char | ':' ) )*/
+	rl key_item /( key_word? ( ws | [,:] ) ) | double_line | single_line/
+	rl key_items1 /key_item* key_word?/
+	rl key_flow1 /'[' key_items1 ']' | '{' key_items1 '}'/
+	rl key_items2 /( key_item | key_word? key_flow1 )* key_word?/
+	rl key_flow2 /'[' key_items2 ']' | '{' key_items2 '}'/
+	rl key_items3 /( key_item | key_word? key_flow2 )* key_word?/
+	rl key_flow3 /'[' key_items3 ']' | '{' key_items3 '}'/
+
+	rl key_properties /( ( anchor_text | tag_text ) ws+ ){1,2}/
+	rl key_plain /plain_line ws* ':'+ | [\-?:] ':'+/
+	rl key_quoted /( double_line | single_line | key_flow3 ) ws* ':'/
+	rl key_text
+		/key_properties? ( key_plain | key_quoted | alias_text ws+ ':' ) |
+			key_properties ':'/
+
+	#
+	# The main lex block. The parser gets the tokens from the actions of the
+	# patterns after them. None of the tokens has a pattern of its own.
+	#
+	# A pattern's action first calls one of the functions below, such as
+	# at_entry(). If the parser has to have another token before the one that
+	# matched, such as the end of a collection, the function pushes that one, and
+	# gives false. The action then leaves the text in the input, and the scanner
+	# matches it again.
+	#
+	lex
+		# Where documents, block collections and implicit keys start and end.
+		# They have no text. empty_key is a key left out before a `:`.
+		token bare_begin //
+		token seq_begin //
+		token map_begin //
+		token block_end //
+		token key_begin //
+		token empty_key //
+
+		token yaml_directive //
+		token tag_directive //
+		token reserved_directive //
+
+		# `---` and `...`.
+		token document_start //
+		token document_end //
+
+		# `-`, `?`, `:` and `,`.
+		token dash //
+		token question //
+		token colon //
+		token comma //
+
+		# `[`, `]`, `{` and `}`.
+		token seq_open //
+		token seq_close //
+		token map_open //
+		token map_close //
+
+		token anchor //
+		token tag //
+		token alias_ref //
+
+		# With their quotes.
+		token double_quoted //
+		token single_quoted //
+
+		# In a flow collection, the start of a plain scalar. It has no text. The
+		# next lex block reads the scalar's first line.
+		token flow_plain // -ni
+
+		# The ends of plain scalars and block scalars, without text.
+		token plain_end //
+		token block_scalar_end //
+
+		# The `|` or `>` of a block scalar, with its indicators.
+		token block_scalar_begin // -ni
+
+		# No production has this one. The parser gets it for text that can't be
+		# where it is.
+		token wrong //
+
+		ignore white_space /' '+ | nl/
+		ignore comment /( ws+ | nl ) '#' [^\r\n]*/
+
+		# A comment that starts the line, or that the lex block for the lines of a
+		# plain scalar stopped at, after the white space before it.
+		token comment_pattern /'#' [^\r\n]*/
+		{
+			if ( starts_line( match_text ) || match_text.pos == CommentPos )
+				input->push_ignore( make_token( typeid<comment>, input->pull( match_length ) ) )
+			else
+				wrong_token( input, match_text )
+		}
+
+		token tab_pattern /' '* '\t' ws*/
+		{
+			see_tab( match_text )
+			input->push_ignore( make_token( typeid<white_space>, input->pull( match_length ) ) )
+		}
+
+		token bom_pattern /bom/
+		{
+			if ( match_text.line == 1 && match_text.col == 1 ) {
+				Bom = match_length
+				input->push_ignore(
+						make_token( typeid<white_space>, input->pull( match_length ) ) )
+			}
+			else
+				wrong_token( input, match_text )
+		}
+
+		token yaml_directive_pattern /'%YAML' ws+ digit+ '.' digit+/
+		{
+			if ( at_directive( match_text ) && ! HaveVersion ) {
+				HaveVersion = true
+				input->push( make_token( typeid<yaml_directive>, input->pull( match_length ) ) )
+			}
+			else
+				wrong_token( input, match_text )
+		}
+
+		token tag_directive_pattern
+			/'%TAG' ws+ '!' ( [0-9A-Za-z\-]* '!' )? ws+ ( '!' | tag_char ) uri_char*/
+		{
+			if ( at_directive( match_text ) )
+				input->push( make_token( typeid<tag_directive>, input->pull( match_length ) ) )
+			else
+				wrong_token( input, match_text )
+		}
+
+		token reserved_directive_pattern
+			/'%' ( ns_char+ - ( 'YAML' | 'TAG' ) ) ( ws+ ( ns_char - '#' ) ns_char* )*/
+		{
+			if ( at_directive( match_text ) )
+				input->push( make_token( typeid<reserved_directive>, input->pull( match_length ) ) )
+			else
+				wrong_token( input, match_text )
+		}
+
+		# This has to come before the other patterns for what a key can be. The
+		# first match pushes key_begin. The key's tokens are read after it, and
+		# this pattern matches again at each that isn't in a flow collection.
+		token key_pattern /key_text/
+		{
+			if ( marks_document( match_text ) )
+				marker( input, match_text )
+			elsif ( InKey || Flows->length > 0 )
+				key_token( input, match_text )
+			elsif ( at_entry( input, match_text, 0 ) ) {
+				InKey = true
+				input->push( make_token( typeid<key_begin>, input->pull( 0 ) ) )
+			}
+		}
+
+		token dash_pattern /'-'/
+		{
+			if ( at_entry( input, match_text, 2 ) )
+				input->push( make_token( typeid<dash>, input->pull( 1 ) ) )
+		}
+
+		token question_pattern /'?'/
+		{
+			if ( Flows->length > 0 ) {
+				if ( at_flow( input, match_text ) ) {
+					set_entry( 0 - 1 )
+					input->push( make_token( typeid<question>, input->pull( 1 ) ) )
+				}
+			}
+			elsif ( at_entry( input, match_text, 0 ) ) {
+				Levels->push( Levels->top + 1 )
+				input->push( make_token( typeid<question>, input->pull( 1 ) ) )
+			}
+		}
+
+		token colon_pattern /':'/
+		{
+			colon_token( input, match_text )
+		}
+
+		token comma_pattern /','/
+		{
+			if ( at_flow( input, match_text ) ) {
+				set_entry( 0 )
+				input->push( make_token( typeid<comma>, input->pull( 1 ) ) )
+			}
+		}
+
+		token plain_pattern /plain_line/
+		{
+			if ( marks_document( match_text ) )
+				marker( input, match_text )
+			elsif ( Flows->length > 0 )
+				flow_plain_token( input, match_text )
+			elsif ( at_content( input, match_text ) )
+				input->push( make_token( typeid<plain_text>, input->pull( match_length ) ) )
+		}
+
+		# With the white space after it, a marker is longer than a plain_line. One
+		# that doesn't start its line is a plain scalar.
+		token marker_pattern /( '---' | '...' ) ( ws | nl )/
+		{
+			if ( marks_document( match_text ) )
+				marker( input, match_text )
+			elsif ( Flows->length > 0 )
+				flow_plain_token( input, match_text )
+			elsif ( at_content( input, match_text ) )
+				input->push( make_token( typeid<plain_text>, input->pull( 3 ) ) )
+		}
+
+		token double_pattern /double_line/
+		{
+			if ( at_node( input, match_text ) ) {
+				AfterJson = true
+				input->push( make_token( typeid<double_quoted>, input->pull( match_length ) ) )
+			}
+		}
+
+		token double_lines_pattern /double_lines/
+		{
+			if ( ! lines_indented( match_text ) )
+				wrong_token( input, match_text )
+			elsif ( at_node( input, match_text ) ) {
+				AfterJson = true
+				input->push( make_token( typeid<double_quoted>, input->pull( match_length ) ) )
+			}
+		}
+
+		token single_pattern /single_line/
+		{
+			if ( at_node( input, match_text ) ) {
+				AfterJson = true
+				input->push( make_token( typeid<single_quoted>, input->pull( match_length ) ) )
+			}
+		}
+
+		token single_lines_pattern /single_lines/
+		{
+			if ( ! lines_indented( match_text ) )
+				wrong_token( input, match_text )
+			elsif ( at_node( input, match_text ) ) {
+				AfterJson = true
+				input->push( make_token( typeid<single_quoted>, input->pull( match_length ) ) )
+			}
+		}
+
+		# The first property of a node. With a plain scalar after the properties,
+		# this matches more than key_text does when the scalar isn't a key, as in
+		# `&a b:c`.
+		token property_pattern /anchor_text | tag_text | key_properties plain_line/
+		{
+			if ( at_node( input, match_text ) ) {
+				ClosedLine = match_text.line
+				property_token( input, match_text )
+			}
+		}
+
+		# White space has to come between a property and the text after it. This
+		# is longer than the pattern above only when there is none.
+		token joined_property_pattern /( anchor_text | tag_text ) ( ns_char - [,\]}] )/
+		{
+			wrong_token( input, match_text )
+		}
+
+		token alias_pattern /alias_text/
+		{
+			if ( at_node( input, match_text ) )
+				input->push( make_token( typeid<alias_ref>, input->pull( match_length ) ) )
+		}
+
+		token seq_open_pattern /'['/
+		{
+			if ( at_node( input, match_text ) ) {
+				open_flow( 0 )
+				input->push( make_token( typeid<seq_open>, input->pull( 1 ) ) )
+			}
+		}
+
+		token map_open_pattern /'{'/
+		{
+			if ( at_node( input, match_text ) ) {
+				open_flow( 0 - 2 )
+				input->push( make_token( typeid<map_open>, input->pull( 1 ) ) )
+			}
+		}
+
+		token seq_close_pattern /']'/
+		{
+			if ( at_flow_close( input, match_text ) )
+				input->push( make_token( typeid<seq_close>, input->pull( 1 ) ) )
+		}
+
+		token map_close_pattern /'}'/
+		{
+			if ( at_flow_close( input, match_text ) )
+				input->push( make_token( typeid<map_close>, input->pull( 1 ) ) )
+		}
+
+		token block_scalar_pattern /[|>] ( [1-9] [+\-]? | [+\-] [1-9]? )?/
+		{
+			if ( Flows->length > 0 )
+				wrong_token( input, match_text )
+			elsif ( at_content( input, match_text ) ) {
+				begin_block_scalar( match_text )
+				input->push( make_token( typeid<block_scalar_begin>, input->pull( match_length ) ) )
+			}
+		}
+
+		preeof {
+			AtEof = true
+		}
+	end
+
+	#
+	# The lines of a plain scalar that isn't in a flow collection. What follows
+	# one is another line of it, or its end. Any text to the right of the node's
+	# parent is another line, but for a comment, and a `:` with white space after
+	# it.
+	#
+	lex
+		token plain_text //
+		token plain_next //
+
+		ignore /' '+ | nl/
+
+		token plain_tab_pattern /' '* '\t' ws*/
+		{
+			see_tab( match_text )
+			input->push_ignore( make_token( typeid<white_space>, input->pull( match_length ) ) )
+		}
+
+		token plain_next_pattern /plain_part plain_rest/
+		{
+			if ( column( match_text ) > parent_column() && ! marks_document( match_text ) )
+				input->push( make_token( typeid<plain_next>, input->pull( match_length ) ) )
+			else
+				input->push( make_token( typeid<plain_end>, input->pull( 0 ) ) )
+		}
+
+		token plain_end_pattern /any/
+		{
+			if ( match_text == "#" )
+				CommentPos = match_text.pos
+			input->push( make_token( typeid<plain_end>, input->pull( 0 ) ) )
+		}
+
+		preeof {
+			AtEof = true
+		}
+	end
+
+	# The first line of a plain scalar in a flow collection.
+	lex
+		token flow_plain_text /flow_plain_line/ -ni
+
+		token flow_plain_colon_pattern /flow_plain_colon/
+		{
+			input->push( make_token( typeid<flow_plain_text>, input->pull( match_length - 1 ) ) )
+		}
+	end
+
+	# What follows one, as above.
+	lex
+		token flow_plain_next // -ni
+
+		ignore /' '+ | nl/
+
+		token flow_plain_tab_pattern /' '* '\t' ws*/
+		{
+			see_tab( match_text )
+			input->push_ignore( make_token( typeid<white_space>, input->pull( match_length ) ) )
+		}
+
+		token flow_plain_next_pattern /flow_plain_part flow_plain_rest/
+		{
+			flow_plain_next_token( input, match_text, match_length )
+		}
+
+		token flow_plain_next_colon_pattern /flow_plain_rest_colon/
+		{
+			flow_plain_next_token( input, match_text, match_length - 1 )
+		}
+
+		token flow_plain_end_pattern /any/
+		{
+			if ( match_text == "#" )
+				CommentPos = match_text.pos
+			input->push( make_token( typeid<plain_end>, input->pull( 0 ) ) )
+		}
+	end
+
+	# The lines of a block scalar.
+	lex
+		# The rest of the line that the `|` or `>` is on.
+		token block_header // -ni
+
+		# A line with its indentation and its line break. Indent is the length of
+		# the indentation, though a blank line can be shorter. It is 0 - 1 in the
+		# blank lines before the line that sets it.
+		token block_line
+			Indent: int
+			// -ni
+
+		# Each of these patterns matches the lines that the one before it does.
+		token block_blank_pattern /' '* nl | ' '+/
+		{
+			if ( ! HaveHeader )
+				header_token( input, match_text )
+			else {
+				N: int = leading_spaces( match_text )
+				if ( Indent < 0 && N > BlankIndent )
+					BlankIndent = N
+				input->push( make_token( typeid<block_line>, input->pull( match_length ), Indent ) )
+			}
+		}
+
+		token block_header_pattern /ws* nl | ws+ ( '#' [^\r\n]* nl? )?/
+		{
+			if ( ! HaveHeader )
+				header_token( input, match_text )
+			else
+				line_token( input, match_text )
+		}
+
+		token block_line_pattern /[^\n]* '\n' | [^\n]+/
+		{
+			if ( ! HaveHeader )
+				wrong_token( input, match_text )
+			else
+				line_token( input, match_text )
+		}
+
+		preeof {
+			AtEof = true
+		}
+	end
+
+	#
+	# Where a token is.
+	#
+
+	# The innermost open block collection's level, or 0 - 1 with none open.
+	int top_level()
+	{
+		if ( Levels->length == 0 )
+			return 0 - 1
+		return Levels->top
+	}
+
+	# The column that a node has to be to the right of.
+	int parent_column()
+	{
+		if ( Levels->length == 0 )
+			return 0 - 1
+		return Levels->top / 4
+	}
+
+	# The character N characters into Text, or "" past the end of it.
+	str char_at( Text: str, N: int )
+	{
+		return prefix( suffix( Text, N ), 1 )
+	}
+
+	# The number of spaces that Text starts with.
+	int leading_spaces( Text: str )
+	{
+		N: int = 0
+		while ( char_at( Text, N ) == " " )
+			N = N + 1
+		return N
+	}
+
+	# The column of Text, from 0. After a tab it is the tab's, since only the
+	# spaces before the tab indent what is on the line.
+	int column( Text: str )
+	{
+		if ( Text.line == TabLine )
+			return TabColumn
+		if ( Text.line == 1 )
+			return Text.col - 1 - Bom
+		return Text.col - 1
+	}
+
+	# Text is white space with a tab in it.
+	void see_tab( Text: str )
+	{
+		if ( Text.line != TabLine ) {
+			TabColumn = column( Text ) + leading_spaces( Text )
+			TabLine = Text.line
+		}
+	}
+
+	bool starts_line( Text: str )
+	{
+		if ( Text.line == 1 && Text.col == 1 + Bom )
+			return true
+		return Text.col == 1
+	}
+
+	# Whether Text starts with `---` or `...`, and then has white space or ends.
+	bool has_marker( Text: str )
+	{
+		if ( Text.length < 3 )
+			return false
+		Mark: str = Text.prefix( 3 )
+		if ( Mark != "---" && Mark != "..." )
+			return false
+		After: str = char_at( Text, 3 )
+		if ( After == "" || After == " " || After == "\t" || After == "\r" || After == "\n" )
+			return true
+		return false
+	}
+
+	# Whether Text starts with the marker of a document's start or end.
+	bool marks_document( Text: str )
+	{
+		if ( starts_line( Text ) )
+			return has_marker( Text )
+		return false
+	}
+
+	bool at_directive( Text: str )
+	{
+		if ( InDocument )
+			return false
+		return starts_line( Text )
+	}
+
+	# Whether each line of a quoted scalar but the first is to the right of the
+	# node's parent, or blank, and none has a document marker.
+	bool lines_indented( Text: str )
+	{
+		parse Lines: quoted::lines[ Text ]
+		for L: quoted::line in Lines {
+			if ( L.text ) {
+				Break: str = $L.line_break
+				N: int = Break.length - 1
+				if ( char_at( Break, 0 ) == "\r" )
+					N = N - 1
+				if ( N <= parent_column() || ( N == 0 && has_marker( $L.text ) ) )
+					return false
+			}
+		}
+		return true
+	}
+
+	#
+	# Checks before a token, which push a token of their own and give false when
+	# it can't be next. In is the input, and Text the text that matched.
+	#
+
+	# Give the parser a token that it can't take.
+	void wrong_token( In: _input, Text: str )
+	{
+		In->push( make_token( typeid<wrong>, Text ) )
+	}
+
+	# Start a document that has no `---`, if none is open.
+	bool at_document( In: _input, Text: str )
+	{
+		if ( InDocument )
+			return true
+
+		if ( ClosedLine == Text.line )
+			wrong_token( In, Text )
+		else {
+			InDocument = true
+			In->push( make_token( typeid<bare_begin>, In->pull( 0 ) ) )
+		}
+		return false
+	}
+
+	# End the innermost block collection, if it is deeper than Level. An explicit
+	# key that never got a value has no end of its own.
+	bool at_level( In: _input, Level: int )
+	{
+		Top: int = top_level()
+		if ( Top > Level && Top - Top / 4 * 4 == 1 ) {
+			Levels->pop()
+			Top = Levels->top
+		}
+
+		if ( Top <= Level )
+			return true
+
+		Levels->pop()
+		In->push( make_token( typeid<block_end>, In->pull( 0 ) ) )
+		return false
+	}
+
+	# For the start of an entry of a block collection. Kind is 0 for a mapping
+	# and 2 for a sequence. If the entry is the first, start the collection.
+	bool at_entry( In: _input, Text: str, Kind: int )
+	{
+		if ( InKey || Flows->length > 0 || TabLine == Text.line ) {
+			wrong_token( In, Text )
+			return false
+		}
+
+		Level: int = 4 * column( Text ) + Kind
+		if ( ! at_document( In, Text ) || ! at_level( In, Level ) )
+			return false
+
+		if ( top_level() == Level )
+			return true
+
+		if ( ClosedLine == Text.line )
+			wrong_token( In, Text )
+		else {
+			Levels->push( Level )
+			if ( Kind == 0 )
+				In->push( make_token( typeid<map_begin>, In->pull( 0 ) ) )
+			else
+				In->push( make_token( typeid<seq_begin>, In->pull( 0 ) ) )
+		}
+		return false
+	}
+
+	# For a node, or its first property, outside of any flow collection.
+	bool at_content( In: _input, Text: str )
+	{
+		if ( InKey ) {
+			wrong_token( In, Text )
+			return false
+		}
+		if ( ! at_document( In, Text ) )
+			return false
+		return at_level( In, 4 * column( Text ) - 1 )
+	}
+
+	# For anything in a flow collection but the end of one.
+	bool at_flow( In: _input, Text: str )
+	{
+		if ( Flows->length == 0 || column( Text ) <= parent_column() ) {
+			wrong_token( In, Text )
+			return false
+		}
+		AfterJson = false
+		return true
+	}
+
+	bool at_flow_close( In: _input, Text: str )
+	{
+		if ( Flows->length == 0 || column( Text ) < parent_column() ) {
+			wrong_token( In, Text )
+			return false
+		}
+		Flows->pop()
+		AfterJson = true
+		return true
+	}
+
+	# For a node, or its first property, anywhere.
+	bool at_node( In: _input, Text: str )
+	{
+		if ( Flows->length == 0 )
+			return at_content( In, Text )
+
+		if ( ! at_flow( In, Text ) )
+			return false
+
+		if ( Flows->top == 0 )
+			set_entry( Text.line )
+		return true
+	}
+
+	# Start a flow collection. Entry is what Flows holds for it.
+	void open_flow( Entry: int )
+	{
+		AfterJson = false
+		Flows->push( Entry )
+	}
+
+	# Set what Flows holds for the innermost flow collection, if a sequence.
+	void set_entry( Entry: int )
+	{
+		if ( Flows->top != 0 - 2 ) {
+			Flows->pop()
+			Flows->push( Entry )
+		}
+	}
+
+	#
+	# Tokens that more than one pattern gives, or that take more to tell.
+	#
+
+	void marker( In: _input, Text: str )
+	{
+		if ( InKey || Flows->length > 0 )
+			wrong_token( In, Text )
+		elsif ( at_level( In, 0 - 1 ) ) {
+			ClosedLine = Text.line
+			HaveVersion = false
+			if ( Text.prefix( 1 ) == "-" ) {
+				InDocument = true
+				In->push( make_token( typeid<document_start>, In->pull( 3 ) ) )
+			}
+			else {
+				InDocument = false
+				In->push( make_token( typeid<document_end>, In->pull( 3 ) ) )
+			}
+		}
+	}
+
+	# Text starts with a property.
+	void property_token( In: _input, Text: str )
+	{
+		Property: str = In->pull( word_length( Text ) )
+		if ( char_at( Property, 0 ) == "&" )
+			In->push( make_token( typeid<anchor>, Property ) )
+		else
+			In->push( make_token( typeid<tag>, Property ) )
+	}
+
+	# The number of characters in Text before any white space.
+	int word_length( Text: str )
+	{
+		N: int = 0
+		C: str = char_at( Text, 0 )
+		while ( C != "" && C != " " && C != "\t" ) {
+			N = N + 1
+			C = char_at( Text, N )
+		}
+		return N
+	}
+
+	# The length of the key in Text, a match of key_text that starts with a key
+	# that is a scalar.
+	int key_length( Text: str )
+	{
+		N: int = Text.length - 1
+		C: str = char_at( Text, N - 1 )
+		while ( C == " " || C == "\t" ) {
+			N = N - 1
+			C = char_at( Text, N - 1 )
+		}
+		return N
+	}
+
+	# The first token of Text, a match of key_text in an implicit key or a flow
+	# collection.
+	void key_token( In: _input, Text: str )
+	{
+		C: str = Text.prefix( 1 )
+		if ( Flows->length > 0 ) {
+			if ( C != "&" && C != "!" && C != "*" && C != '[' && C != "{" &&
+					C != "\"" && C != "'" )
+			{
+				flow_plain_token( In, Text )
+				return nil
+			}
+			if ( ! at_node( In, Text ) )
+				return nil
+		}
+
+		if ( C == "&" || C == "!" )
+			property_token( In, Text )
+		elsif ( C == "*" )
+			In->push( make_token( typeid<alias_ref>, In->pull( word_length( Text ) ) ) )
+		elsif ( C == '[' ) {
+			open_flow( 0 )
+			In->push( make_token( typeid<seq_open>, In->pull( 1 ) ) )
+		}
+		elsif ( C == "{" ) {
+			open_flow( 0 - 2 )
+			In->push( make_token( typeid<map_open>, In->pull( 1 ) ) )
+		}
+		elsif ( C == "\"" ) {
+			AfterJson = true
+			In->push( make_token( typeid<double_quoted>, In->pull( key_length( Text ) ) ) )
+		}
+		elsif ( C == "'" ) {
+			AfterJson = true
+			In->push( make_token( typeid<single_quoted>, In->pull( key_length( Text ) ) ) )
+		}
+		else {
+			Plain: str = In->pull( key_length( Text ) )
+			In->push( make_token( typeid<plain_end>, In->pull( 0 ) ) )
+			In->push( make_token( typeid<plain_text>, Plain ) )
+		}
+	}
+
+	# Text starts with a `:` or with a plain scalar. The scalar can end sooner
+	# than Text, which can go on after the `,` or the bracket that ends it.
+	void flow_plain_token( In: _input, Text: str )
+	{
+		if ( Text.prefix( 1 ) == ":" ) {
+			After: str = char_at( Text, 1 )
+			if ( AfterJson || After == "," || After == '[' || After == ']' ||
+					After == "{" || After == "}" )
+			{
+				colon_token( In, Text )
+				return nil
+			}
+		}
+
+		if ( at_node( In, Text ) )
+			In->push( make_token( typeid<flow_plain>, In->pull( 0 ) ) )
+	}
+
+	# Text starts with N characters that can be another line of a plain scalar.
+	void flow_plain_next_token( In: _input, Text: str, N: int )
+	{
+		if ( column( Text ) > parent_column() && ! marks_document( Text ) )
+			In->push( make_token( typeid<flow_plain_next>, In->pull( N ) ) )
+		else
+			In->push( make_token( typeid<plain_end>, In->pull( 0 ) ) )
+	}
+
+	void colon_token( In: _input, Text: str )
+	{
+		if ( Flows->length > 0 ) {
+			Entry: int = Flows->top
+			if ( Entry > 0 && Entry != Text.line )
+				wrong_token( In, Text )
+			elsif ( at_flow( In, Text ) )
+				In->push( make_token( typeid<colon>, In->pull( 1 ) ) )
+		}
+		elsif ( InKey ) {
+			InKey = false
+			ClosedLine = Text.line
+			In->push( make_token( typeid<colon>, In->pull( 1 ) ) )
+		}
+		else {
+			# The value of an explicit key, or an entry whose key is left out.
+			Level: int = 4 * column( Text ) + 1
+			if ( TabLine != Text.line && top_level() >= Level ) {
+				if ( at_level( In, Level ) && top_level() == Level ) {
+					Levels->pop()
+					In->push( make_token( typeid<colon>, In->pull( 1 ) ) )
+				}
+			}
+			elsif ( at_entry( In, Text, 0 ) ) {
+				ClosedLine = Text.line
+				Empty: str = In->pull( 0 )
+				In->push( make_token( typeid<colon>, In->pull( 1 ) ) )
+				In->push( make_token( typeid<empty_key>, Empty ) )
+			}
+		}
+	}
+
+	# Text is the `|` or `>` that starts a block scalar, with its indicators.
+	void begin_block_scalar( Text: str )
+	{
+		HaveHeader = false
+		Indent = 0 - 1
+		BlankIndent = 0
+
+		# The indicators are a digit and a sign, in either order.
+		Digit: int = atoi( Text.suffix( 1 ) )
+		if ( Digit == 0 )
+			Digit = atoi( Text.suffix( 2 ) )
+		if ( Digit < 0 )
+			Digit = 0 - Digit
+
+		if ( Digit > 0 ) {
+			Indent = Digit
+			if ( parent_column() > 0 )
+				Indent = Indent + parent_column()
+
+			Spaces = ""
+			while ( Spaces.length < Indent )
+				Spaces = Spaces + " "
+		}
+	}
+
+	void header_token( In: _input, Text: str )
+	{
+		HaveHeader = true
+		In->push( make_token( typeid<block_header>, In->pull( Text.length ) ) )
+	}
+
+	# Text is a line with more than spaces in it. It is a line of the block scalar
+	# or the first line after it.
+	void line_token( In: _input, Text: str )
+	{
+		N: int = Indent
+		if ( Indent < 0 )
+			N = leading_spaces( Text )
+		elsif ( prefix( Text, Indent ) != Spaces )
+			N = 0 - 1
+
+		if ( N <= parent_column() || marks_document( Text ) ) {
+			# A tab can't stand in for the indentation of a blank line.
+			if ( char_at( Text, leading_spaces( Text ) ) == "\t" )
+				wrong_token( In, Text )
+			else
+				In->push( make_token( typeid<block_scalar_end>, In->pull( 0 ) ) )
+		}
+		elsif ( BlankIndent > N )
+			wrong_token( In, Text )
+		else {
+			Indent = N
+			Spaces = prefix( Text, N )
+			In->push( make_token( typeid<block_line>, In->pull( Text.length ), Indent ) )
+		}
+	}
+
+	#
+	# The grammar.
+	#
+
+	# A `...` can follow a document, or come before the first.
+	def start
+		[document_end* Documents: document*]
+
+	def document
+		[Directives: directive* document_start node Ends: document_end*] :Explicit
+	|	[Directives: directive* document_start Ends: document_end*] :Empty
+	|	[bare_begin node Ends: document_end*] :Bare
+
+	def directive
+		[yaml_directive] :Yaml
+	|	[tag_directive] :Tag
+	|	[reserved_directive] :Reserved
+
+	def node
+		[properties content] :Properties
+	|	[properties] :Empty
+	|	[content] :Content
+	|	[alias_ref] :Alias
+
+	def properties
+		[anchor tag]
+	|	[tag anchor]
+	|	[anchor]
+	|	[tag]
+
+	# The tokens that end a plain scalar, a block scalar or a block collection
+	# come after the white space and the comments that follow its text, so they
+	# are here, and not in its own def. $C.plain is the text of the scalar alone,
+	# but the text of a node, $N, can have white space and comments at its end.
+	def content
+		[plain plain_close] :Plain
+	|	[double_quoted] :Double
+	|	[single_quoted] :Single
+	|	[block_scalar block_scalar_close] :Scalar
+	|	[block_sequence block_close] :BlockSeq
+	|	[block_mapping block_close] :BlockMap
+	|	[flow_sequence] :FlowSeq
+	|	[flow_mapping] :FlowMap
+
+	def plain
+		[plain_text Next: plain_next*]
+	|	[flow_plain flow_plain_text FlowNext: flow_plain_next*]
+
+	# The scanner tries the lex blocks in the order that a state's productions
+	# name their tokens. So block_header has to come right before block_line*, and
+	# plain_text before plain_next*, with nothing for the parser to reduce first.
+	def block_scalar
+		[block_scalar_begin block_header Lines: block_line*]
+	|	[block_scalar_begin]
+
+	# Once an entry ends, nothing the parser meets later changes how it was read.
+	# The commits on the entries let the parser drop what it keeps to undo them,
+	# so that an error late in a long stream doesn't undo all of it.
+	def block_sequence
+		[seq_begin Entries: block_entry+]
+
+	def block_entry
+		[dash node] commit
+	|	[dash] commit
+
+	def block_mapping
+		[map_begin Pairs: block_pair+]
+
+	# Only an explicit key can be without a value's `:`.
+	def block_pair
+		[key_begin Key: node value] :Implicit commit
+	|	[question Key: node value] :Explicit commit
+	|	[question Key: node] :KeyOnly commit
+	|	[question value] :ValueOnly commit
+	|	[question] :Neither commit
+	|	[empty_key value] :EmptyKey commit
+
+	def value
+		[colon node]
+	|	[colon]
+
+	def flow_sequence
+		[seq_open seq_close]
+	|	[seq_open flow_entries seq_close]
+	|	[seq_open flow_entries comma seq_close]
+
+	def flow_mapping
+		[map_open map_close]
+	|	[map_open flow_entries map_close]
+	|	[map_open flow_entries comma map_close]
+
+	def flow_entries
+		[Before: flow_entries comma flow_entry]
+	|	[flow_entry]
+
+	# A node on its own is an item of a sequence. In a mapping, it is a key that
+	# has no value. A pair in a sequence is an item that is a mapping with that
+	# pair alone.
+	def flow_entry
+		[node] :Node
+	|	[flow_pair] :Pair
+
+	def flow_pair
+		[Key: node value] :Implicit
+	|	[value] :EmptyKey
+	|	[question Key: node value] :Explicit
+	|	[question Key: node] :KeyOnly
+	|	[question value] :ValueOnly
+	|	[question] :Neither
+
+	#
+	# At the end of the input the scanner has no text to match, so it can't give
+	# the parser the tokens that end what is still open. These take their place
+	# there, and only there.
+	#
+	def block_close
+		[block_end]
+	|	[]
+		{
+			if ( ! AtEof )
+				reject
+		}
+
+	def plain_close
+		[plain_end]
+	|	[]
+		{
+			if ( ! AtEof )
+				reject
+		}
+
+	def block_scalar_close
+		[block_scalar_end]
+	|	[]
+		{
+			if ( ! AtEof )
+				reject
+		}
+end
+
+yaml new_yaml()
+{
+	new Yaml: yaml()
+	Yaml->Levels = new list<int>()
+	Yaml->Flows = new list<int>()
+	return Yaml
+}

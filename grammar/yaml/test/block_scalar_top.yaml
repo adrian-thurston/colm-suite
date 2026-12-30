@@ -1,0 +1,9 @@
+--- |
+no indentation: here
+- or here
+--- >-
+  folded
+  text
+...
+|
+ bare

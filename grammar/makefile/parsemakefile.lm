@@ -1,0 +1,223 @@
+#
+# Reads a makefile on stdin, and prints what is in it. With -p, prints the
+# makefile back from its tree.
+#
+
+include 'makefile.lm'
+
+# Lists what a reference refers to, and the references inside it.
+void show_references( T: any, Indent: str )
+{
+	for R: makefile::reference in T {
+		if ( R.call ) {
+			print( Indent, "call ", $R.call.function, ":" )
+			for L: makefile::arg_list in repeat( R.call.arg_list )
+				print( ' [', $L.arg, ']' )
+			print( "\n" )
+		}
+		else if ( R.To )
+			print( Indent, "substitute ", $R.variable, ': [', $R.From, '] [', $R.To, ']\n' )
+		else if ( R.From )
+			print( Indent, "variable ", $R.variable, ":", $R.From, "\n" )
+		else if ( R.variable )
+			print( Indent, "variable ", $R.variable, "\n" )
+		else if ( R.short_ref )
+			print( Indent, "variable ", R.short_ref.data.suffix( 1 ), "\n" )
+	}
+}
+
+void show_assignment( A: makefile::assignment, Indent: str )
+{
+	print( Indent, "  ", $A.name, " ", $A.assign_op, ' [', $A.value, ']\n' )
+	show_references( A, Indent + "    " )
+}
+
+void show_modifiers( T: makefile::modifier*, Indent: str )
+{
+	for M: makefile::modifier in T
+		print( Indent, "  modifier ", $M.modifier_word, "\n" )
+}
+
+void show_words( What: str, T: any, Indent: str )
+{
+	for W: makefile::word in T
+		print( Indent, "  ", What, ' [', $W, ']\n' )
+	show_references( T, Indent + "    " )
+}
+
+void show_recipe_text( What: str, Flags: str, Text: str, Refs: any, Indent: str )
+{
+	print( Indent, What )
+	if ( Flags != "" )
+		print( " (", Flags, ")" )
+	print( ' [', Text, ']\n' )
+	show_references( Refs, Indent + "  " )
+}
+
+void show_recipe_line( L: makefile::recipe_line, Indent: str )
+{
+	show_recipe_text( "recipe", $L.Flags, $L.Text, L.Text, Indent )
+}
+
+void show_else( E: makefile::else_head, Indent: str )
+{
+	print( Indent, "else" )
+	if ( E.condition )
+		print( " ", $E.condition )
+	print( "\n" )
+	show_references( E, Indent + "    " )
+}
+
+void show_recipe( Recipe: makefile::recipe_item*, Indent: str )
+{
+	for I: makefile::recipe_item in repeat( Recipe ) {
+		if ( I.recipe_line )
+			show_recipe_line( I.recipe_line, Indent )
+		else {
+			C: makefile::recipe_conditional = I.recipe_conditional
+			print( Indent, $C.if_head.condition, "\n" )
+			show_references( C.if_head, Indent + "    " )
+			show_recipe( C.Then, Indent + "  " )
+			for E: makefile::recipe_else_branch in repeat( C.Else ) {
+				show_else( E.else_head, Indent )
+				show_recipe( E.Then, Indent + "  " )
+			}
+			print( Indent, "endif\n" )
+		}
+	}
+}
+
+void show_targets( T: any, Indent: str )
+{
+	for N: makefile::target in T
+		print( Indent, '  target [', $N, ']\n' )
+	show_references( T, Indent + "    " )
+}
+
+void show_prereqs( What: str, T: any, Indent: str )
+{
+	for N: makefile::prereq in T
+		print( Indent, "  ", What, ' [', $N, ']\n' )
+	show_references( T, Indent + "    " )
+}
+
+void show_rule( R: makefile::rule, Indent: str )
+{
+	H: makefile::rule_head = R.rule_head
+	print( Indent, "rule ", $H.rule_sep, "\n" )
+	show_targets( H.Targets, Indent )
+	if ( H.Pattern )
+		show_prereqs( "target pattern", H.Pattern, Indent )
+	show_prereqs( "prerequisite", H.Prereqs, Indent )
+	show_prereqs( "order-only", H.OrderOnly, Indent )
+	if ( R.inline_recipe ) {
+		show_recipe_text( "recipe", $R.inline_recipe.Flags, $R.inline_recipe.Text,
+				R.inline_recipe.Text, Indent + "  " )
+	}
+	show_recipe( R.Recipe, Indent + "  " )
+}
+
+void show_define( D: makefile::define, Indent: str )
+{
+	print( Indent, "  ", $D.define_head.define_name )
+	if ( D.define_head.assign_op )
+		print( " ", $D.define_head.assign_op )
+	print( "\n" )
+	show_references( D.define_head, Indent + "    " )
+	print( "<<\n", $D.Body, ">>\n" )
+
+	# Make reads the body only when it expands the variable, so anything can be
+	# in it.
+	T: makefile::template = parse_template( $D.Body )
+	if ( T )
+		show_references( T, Indent + "    " )
+	else
+		print( Indent, "    not a template\n" )
+}
+
+void show_statements( Statements: makefile::statement*, Indent: str )
+{
+	for S: makefile::statement in repeat( Statements ) {
+		switch S
+		case Recipe {
+			show_recipe_line( S.recipe_line, Indent )
+		}
+		case Conditional {
+			C: makefile::conditional = S.conditional
+			print( Indent, $C.if_head.condition, "\n" )
+			show_references( C.if_head, Indent + "    " )
+			show_statements( C.Then, Indent + "  " )
+			for E: makefile::else_branch in repeat( C.Else ) {
+				show_else( E.else_head, Indent )
+				show_statements( E.Then, Indent + "  " )
+			}
+			print( Indent, "endif\n" )
+		}
+		case Assignment {
+			print( Indent, "assignment\n" )
+			show_modifiers( S.Modifiers, Indent )
+			show_assignment( S.assignment, Indent )
+		}
+		case Define {
+			print( Indent, "define\n" )
+			show_modifiers( S.Modifiers, Indent )
+			show_define( S.define, Indent )
+		}
+		case Undefine {
+			print( Indent, "undefine\n" )
+			show_modifiers( S.Modifiers, Indent )
+			print( Indent, "  ", $S.undefine.define_name, "\n" )
+		}
+		case Export {
+			E: makefile::export_vars = S.export_vars
+			switch E
+			case Export
+				print( Indent, "export\n" )
+			case Unexport
+				print( Indent, "unexport\n" )
+			show_words( "variable", E, Indent )
+		}
+		case Include {
+			print( Indent, $S.include_files.include_word, "\n" )
+			show_words( "file", S.include_files, Indent )
+		}
+		case Load {
+			print( Indent, $S.load_files.load_word, "\n" )
+			show_words( "object", S.load_files, Indent )
+		}
+		case Vpath {
+			print( Indent, "vpath\n" )
+			show_words( "word", S.vpath, Indent )
+		}
+		case TargetAssignment {
+			T: makefile::target_assignment = S.target_assignment
+			print( Indent, "assignment for targets ", $T.rule_sep, "\n" )
+			show_targets( T.targets, Indent )
+			show_modifiers( T.Modifiers, Indent )
+			show_assignment( T.assignment, Indent )
+		}
+		case Rule {
+			show_rule( S.rule, Indent )
+		}
+		case Expansion {
+			print( Indent, 'expansion [', $S.expansion, ']\n' )
+			show_references( S.expansion, Indent + "  " )
+		}
+		case Blank {
+			for C: makefile::comment in S
+				print( Indent, 'comment [', $C, ']\n' )
+		}
+	}
+}
+
+M: makefile::start = parse_makefile( stdin )
+
+if ( ! M ) {
+	prints( stderr, error, "\n" )
+	exit( 1 )
+}
+
+if ( argv->length > 0 && argv->head == "-p" )
+	print( M )
+else
+	show_statements( M.Statements, "" )

@@ -1,0 +1,176 @@
+rule :
+  target [all]
+  prerequisite [one]
+  prerequisite [two]
+rule :
+  target [one]
+  target [two]
+rule :
+  target [one]
+  prerequisite [a]
+  prerequisite [b]
+  prerequisite [c]
+  recipe [cmd]
+rule :
+  target [none]
+rule :
+  target [spaced]
+  prerequisite [a]
+  prerequisite [b]
+comment [# Kinds of rules.]
+rule ::
+  target [double]
+  prerequisite [a]
+rule ::
+  target [double]
+  prerequisite [b]
+  recipe ( ) [cmd]
+rule &:
+  target [grouped]
+  target [other]
+  prerequisite [a]
+  recipe ( ) [cmd]
+rule &:
+  target [grouped2]
+  prerequisite [a]
+  recipe [cmd]
+rule &::
+  target [double_grouped]
+  target [other2]
+  prerequisite [a]
+  recipe ( ) [cmd]
+rule :
+  target [order]
+  prerequisite [a]
+  order-only [b]
+  order-only [c]
+rule :
+  target [order2]
+  order-only [b]
+rule :
+  target [order3]
+  prerequisite [a]
+  order-only [b]
+rule :
+  target [static.o]
+  target [other.o]
+  target pattern [%.o]
+  prerequisite [%.c]
+rule :
+  target [static2.o]
+  target pattern [%.o]
+  prerequisite [%.c]
+  prerequisite [%.h]
+  order-only [dir]
+  recipe ( ) [cmd]
+rule :
+  target [%.o]
+  prerequisite [%.c]
+rule :
+  target [.PHONY]
+  prerequisite [all]
+rule :
+  target [.c.o]
+rule :
+  prerequisite [no]
+  prerequisite [targets]
+comment [# Words.]
+rule :
+  target [$(objects)]
+    variable objects
+  prerequisite [$(sources)]
+  prerequisite [$(dir)/x.$(ext)]
+    variable sources
+    variable dir
+    variable ext
+rule :
+  target [$(dir)/%.o]
+  target [x$(ext)%]
+    variable dir
+    variable ext
+  prerequisite [lib(member.o)]
+  prerequisite [*.c]
+  prerequisite [~/file]
+rule :
+  target [$@]
+    variable @
+  prerequisite [$<]
+    variable <
+rule :
+  target [colon\:name]
+  prerequisite [a\ b]
+  prerequisite [a\\]
+  prerequisite [b]
+  prerequisite [\#]
+  prerequisite [c\|d]
+rule :
+  target [long]
+  prerequisite [a]
+  prerequisite [b]
+  prerequisite [c]
+assignment
+  a = [b: c]
+rule :
+  target [target]
+  target [a=b]
+  target [c+=d]
+  prerequisite [e]
+  prerequisite [f=g]
+rule &:
+  target [a&b]
+  target [c]
+  prerequisite [d&e]
+  recipe ( ) [cmd]
+rule :
+  target [$(target)$(colon)]
+    variable target
+    variable colon
+  prerequisite [$$(@D)/x]
+comment [# Variables for some targets.]
+assignment for targets :
+  target [all]
+  CFLAGS = [-g]
+assignment for targets :
+  target [all]
+  target [other]
+  CFLAGS += [-O2 $(more) ]
+    variable more
+assignment for targets :
+  target [%.o]
+  modifier private
+  modifier override
+  CFLAGS := [-g]
+assignment for targets ::
+  target [double]
+  modifier export
+  X ?= [1]
+assignment for targets :
+  target [all]
+  X = [1]
+assignment for targets :
+  target [all]
+  X != [echo a]
+rule :
+  target [all]
+  prerequisite [export]
+  prerequisite [Y]
+  recipe [cmd]
+rule :
+  target [all]
+  prerequisite [private]
+  prerequisite [a]
+  prerequisite [b]
+comment [# References that make up a whole line.]
+expansion [$(eval $(call rule,a,b))]
+  call eval: [$(call rule,a,b)]
+  call call: [rule] [a] [b]
+expansion [$(info a) $(info b)]
+  call info: [a]
+  call info: [b]
+expansion [$(info indented)]
+  call info: [indented]
+expansion [$(a)$(b) ]
+  variable a
+  variable b
+expansion [$x]
+  variable x

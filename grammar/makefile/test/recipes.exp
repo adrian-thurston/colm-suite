@@ -1,0 +1,58 @@
+rule :
+  target [all]
+  prerequisite [a]
+  prerequisite [b]
+  recipe ( @) [echo inline]
+  recipe (@) [echo "$@: $^"]
+    variable @
+    variable ^
+  recipe (-) [cmp a b # part of the command]
+  recipe (+@) [$(MAKE) -C sub]
+    variable MAKE
+  recipe ( - @ ) [: x]
+  recipe (@) []
+  recipe [echo $$HOME $$$$ a\$$b $(HOME) \$(HOME) 100%]
+    variable HOME
+    variable HOME
+  recipe [if test -f x; then \
+		echo "a # b"; \
+	  fi]
+  recipe [echo a\
+b]
+  recipe [VAR = not an assignment]
+  recipe [ifdef X]
+  recipe [include x]
+  recipe [#	comment for the shell]
+  recipe [echo a = b := c : d ; e]
+rule :
+  target [empty]
+  recipe []
+rule :
+  target [empty2]
+  recipe ( ) [# part of the command]
+rule :
+  target [flags]
+  recipe ( -@ ) [cmd]
+comment [# This comment is not in the recipe.]
+rule :
+  target [next]
+  recipe [cmd]
+comment [# With no rule before them, lines that start with a tab are not recipe lines.]
+assignment
+  X = [1]
+assignment
+  Y = [2]
+comment [# comment]
+ifdef X
+  assignment
+    Z = [3]
+endif
+assignment for targets :
+  target [all]
+  V = [1]
+assignment
+  W = [4]
+expansion [$(info x)]
+  call info: [x]
+assignment
+  U = [5]

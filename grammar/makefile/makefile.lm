@@ -1,0 +1,913 @@
+#
+# GNU make makefiles.
+#
+# The whole text of the makefile is kept in the tree, so printing the tree gives
+# the makefile back, byte for byte.
+#
+# A makefile can't be split into tokens the same way throughout. What a
+# character means depends on the kind of line it is on, and on where in the line
+# it is: a `#' starts a comment after a prerequisite, but not in a recipe or in
+# $(...), and a `=' makes `a = b' an assignment, but is an ordinary character in
+# the prerequisite `b=c'. So each kind of text has a lexical region of its own,
+# and the parser's state picks the region. The context holds what the grammar
+# can't express: whether a tab starts a recipe line, which comma or bracket ends
+# an argument, and which `endef' ends a define.
+#
+# To parse a makefile:
+#
+#   include 'makefile.lm'
+#   M: makefile::start = parse_makefile( stdin )
+#
+# The grammar takes what make takes, with these differences:
+#
+# - A line that is neither a directive, an assignment nor a rule must be made of
+#   references alone, as in $(eval ...). Make expands a line before it looks for
+#   the colon of a rule, so a variable can hold the colon. The grammar can't see
+#   that.
+# - Make doesn't look at the lines a conditional skips, nor inside a reference
+#   it never expands. Here they must be well formed.
+# - An ifdef or ifndef must have a name.
+# - The last character of a makefile can't be a backslash.
+# - The value of a target-specific variable stops at a `#', even after a `;'.
+#
+
+context makefile
+
+	#
+	# State. Reductions and token actions keep it up to date, and the parser
+	# undoes what they did when it backs up.
+	#
+
+	# A bracket that is open: a reference, or the parentheses of an ifeq.
+	struct bracket
+		# The character that closes it.
+		Close: str
+
+		# How many brackets of the same kind are open inside it.
+		Depth: int
+
+		# How many more commas separate arguments. The ones after that are text.
+		Commas: int
+
+		# In the name of a variable, the first closing bracket ends the
+		# reference, unless there is a reference before it.
+		Name: bool
+		Expanded: bool
+	end
+
+	# A conditional that is open.
+	struct branch
+		# Whether a rule was open before the conditional.
+		Before: bool
+
+		# Whether a rule was open at the end of any branch so far.
+		After: bool
+
+		# Whether there was an else with no condition.
+		Else: bool
+	end
+
+	Brackets: list<bracket>
+	Branches: list<branch>
+
+	# Whether a rule is open. If it is, lines that start with the recipe prefix
+	# belong to its recipe. If not, they are ordinary lines.
+	InRule: bool
+
+	# The character that starts a recipe line. Set by .RECIPEPREFIX.
+	RecipePrefix: str
+
+	# Whether the line being read starts with the recipe prefix, though no rule
+	# is open.
+	Prefixed: bool
+
+	# How many defines are open inside the define being read.
+	Defines: int
+
+	# Whether references can span lines, as in the body of a define.
+	MultiLine: bool
+
+	void open_bracket( Close: str, Commas: int, Name: bool )
+	{
+		B: bracket = new bracket()
+		B->Close = Close
+		B->Commas = Commas
+		B->Name = Name
+		Brackets->push( B )
+	}
+
+	# A reference turned out to be a function call with up to N arguments.
+	void open_call( N: int )
+	{
+		Brackets->top->Commas = N - 1
+		Brackets->top->Name = false
+	}
+
+	void open_branches()
+	{
+		B: branch = new branch()
+		B->Before = InRule
+		Branches->push( B )
+	}
+
+	void next_branch( Else: bool )
+	{
+		# An else with no condition is the last one.
+		if ( Branches->top->Else )
+			reject
+		if ( InRule )
+			Branches->top->After = true
+		if ( Else )
+			Branches->top->Else = true
+		InRule = Branches->top->Before
+	}
+
+	void close_branches()
+	{
+		# With no else, none of the branches may be taken.
+		B: branch = Branches->pop()
+		if ( B->After || ( B->Before && ! B->Else ) )
+			InRule = true
+	}
+
+	# Rules, and lines that are made of references, can't start with the recipe
+	# prefix.
+	void not_prefixed()
+	{
+		if ( Prefixed )
+			reject
+	}
+
+	#
+	# Definitions shared by the regions.
+	#
+	rl newline /'\r'? '\n'/
+	rl blank /[ \t]/
+
+	# A backslash at the end of a line joins the next line to it. In the text
+	# before it, backslashes go in pairs.
+	rl join /'\\' newline/
+
+	rl op /'=' | ':=' | '::=' | ':::=' | '+=' | '?=' | '!='/
+
+	# Make skips a byte order mark.
+	token bom /0xEF 0xBB 0xBF/
+
+	# The end of the makefile, which ends the last line if there is no newline. It
+	# has to be sent to the parser, after the text.
+	token eof //
+
+	#
+	# The start of a line. The parser gets a recipe_prefix from here if the line
+	# is part of a recipe, and otherwise an indent, which is empty if the line
+	# isn't indented.
+	#
+	lex
+		token recipe_prefix //
+		token indent //
+
+		token line_blanks /( blank | join )+/
+		{
+			if ( InRule && match_text.prefix( 1 ) == RecipePrefix )
+				input->push( make_token( typeid<recipe_prefix>, input->pull( 1 ) ) )
+			else {
+				Prefixed = match_text.prefix( 1 ) == RecipePrefix
+				input->push( make_token( typeid<indent>, input->pull( match_length ) ) )
+			}
+		}
+
+		token line_text /any/
+		{
+			if ( InRule && match_text == RecipePrefix )
+				input->push( make_token( typeid<recipe_prefix>, input->pull( 1 ) ) )
+			else {
+				Prefixed = match_text == RecipePrefix
+				input->push( make_token( typeid<indent>, '' ) )
+			}
+		}
+	end
+
+	# The @, - and + in front of a command, and the blanks around them.
+	lex
+		token recipe_flags //
+		token leading_flags /[ \t@+\-]+/
+			{ input->push( make_token( typeid<recipe_flags>, input->pull( match_length ) ) ) }
+	end
+
+	#
+	# The words that start a directive. A longer word that starts with one of
+	# them is a parse error here, and is read again in another region.
+	#
+	lex
+		literal `define `undefine `override `private `export `unexport
+		literal `include `-include `sinclude `load `-load `vpath
+		literal `ifeq `ifneq `ifdef `ifndef `else `endif
+	end
+
+	#
+	# Blanks between words.
+	#
+	lex
+		token sp /( blank | join )+/
+	end
+
+	#
+	# Operators. The blanks after one don't matter, so they are ignored.
+	#
+	lex
+		token assign_op ni- /op/
+		token colon ni- /':'/
+		token rule_op ni- /'::' | '&:' | '&::'/
+		token bar ni- /'|'/
+
+		token semi ni- /';'/ -ni
+
+		ignore /( blank | join )+/
+	end
+
+	#
+	# What can be in any text: the end of the line, and references.
+	#
+	lex
+		token nl /newline/
+		token ref_close //
+
+		# Empty, and follows every reference. A parser needs the token after a
+		# reference before it reduces, and there, it would look for it in the
+		# regions of every kind of text that can hold one.
+		token ref_end //
+
+		token ref_open /'$(' | '${'/
+		{
+			if ( Brackets->length > 0 )
+				Brackets->top->Expanded = true
+			if ( match_text == '$(' )
+				open_bracket( ')', 0, true )
+			else
+				open_bracket( '}', 0, true )
+			input->push( make_token( typeid<ref_open>, input->pull( match_length ) ) )
+		}
+
+		# A dollar sign.
+		token dollar //
+		token double_dollar /'$$'/
+		{
+			Text: str = input->pull( 2 )
+			input->push( make_token( typeid<ref_end>, '' ) )
+			input->push( make_token( typeid<dollar>, Text ) )
+		}
+
+		# A variable with a name of one character, automatic ones included.
+		token short_ref //
+		token dollar_char /'$' [^$({ \t\r\n]/
+		{
+			Text: str = input->pull( 2 )
+			input->push( make_token( typeid<ref_end>, '' ) )
+			input->push( make_token( typeid<short_ref>, Text ) )
+		}
+
+		# A dollar sign before a blank takes the blank with it. Before a line
+		# join, it joins the lines with no blank between them. At the end of a
+		# line it is a plain dollar sign.
+		token null_ref //
+		token lone_dollar /'$' ( blank | join blank* )?/
+		{
+			Text: str = input->pull( match_length )
+			input->push( make_token( typeid<ref_end>, '' ) )
+			input->push( make_token( typeid<null_ref>, Text ) )
+		}
+
+		# A backslash doesn't escape a dollar sign.
+		token backslash //
+		token backslash_dollar /'\\$'/
+			{ input->push( make_token( typeid<backslash>, input->pull( 1 ) ) ) }
+	end
+
+	lex
+		token comment /'#' ( [^\\\r\n] | '\\' [^\r\n] | join )*/
+	end
+
+	#
+	# The name in an assignment or a define.
+	#
+	lex
+		rl name_char /[^ \t\r\n#$\\:=+?!] | '\\' [^\r\n$=]/
+		token name_text /( [+?!]* name_char )+ | [+?!]/
+
+		# In a++=b, the name is a+.
+		token name_op /[+?!] '='/
+			{ input->push( make_token( typeid<assign_op>, input->pull( 2 ) ) ) }
+	end
+
+	#
+	# Targets, prerequisites, and the words after a directive.
+	#
+	lex
+		rl target_char /[^ \t\r\n#$\\:;&] | '\\' [^\r\n$]/
+		token target_text /( '&'* target_char )+ | '&'/
+
+		# In a&: b, the target is a.
+		token target_op /'&:' ':'?/
+			{ input->push( make_token( typeid<rule_op>, input->pull( match_length ) ) ) }
+	end
+
+	lex
+		token prereq_text /( [^ \t\r\n#$\\:;|] | '\\' [^\r\n$] )+/
+	end
+
+	lex
+		# A word that starts like this is part of an assignment, to a variable
+		# with the same name as the directive.
+		token word_op /op [^ \t\r\n#$\\]*/
+
+		token word_text /( [^ \t\r\n#$\\] | '\\' [^\r\n$] )+/
+	end
+
+	#
+	# The value of a variable.
+	#
+	lex
+		token value_text /( [^#$\\\r\n] | '\\' [^\r\n$] )+/
+		token value_join /join blank*/
+	end
+
+	#
+	# A line of a recipe, after the prefix. The shell gets the text as it is,
+	# with the joins, less the recipe prefix after each.
+	#
+	lex
+		token recipe_text /( [^$\\\r\n] | '\\' [^\r\n$] )+/
+		token recipe_join /join '\t'?/
+	end
+
+	#
+	# The lines of a define, up to its endef. A line that starts with the recipe
+	# prefix is always text.
+	#
+	lex
+		rl line_rest /( [^\\\n] | '\\' [^\r\n] | join )*/
+
+		token define_text //
+		token endef_line //
+
+		token define_open /blank* 'define' ( blank line_rest | join line_rest )? newline/
+		{
+			if ( match_text.prefix( 1 ) != RecipePrefix )
+				Defines = Defines + 1
+			input->push( make_token( typeid<define_text>, input->pull( match_length ) ) )
+		}
+
+		token define_close /blank* 'endef' ( ( blank | join ) line_rest )? newline?/
+		{
+			if ( match_text.prefix( 1 ) == RecipePrefix )
+				input->push( make_token( typeid<define_text>, input->pull( match_length ) ) )
+			else if ( Defines > 0 ) {
+				Defines = Defines - 1
+				input->push( make_token( typeid<define_text>, input->pull( match_length ) ) )
+			}
+			else
+				input->push( make_token( typeid<endef_line>, input->pull( match_length ) ) )
+		}
+
+		token define_line /line_rest '\n'/
+			{ input->push( make_token( typeid<define_text>, input->pull( match_length ) ) ) }
+	end
+
+	# The text of a define, parsed as a template.
+	token template_text /[^$]+/
+
+	#
+	# The inside of a reference, up to the arguments of a function.
+	#
+	lex
+		# A function, by the most arguments it takes. It is only a call if a
+		# blank comes next. $(dir) is a variable.
+		token function //
+		token function1 /
+			'abspath' | 'basename' | 'dir' | 'error' | 'eval' | 'firstword' |
+			'flavor' | 'guile' | 'info' | 'lastword' | 'notdir' | 'origin' |
+			'realpath' | 'shell' | 'sort' | 'strip' | 'suffix' | 'value' |
+			'warning' | 'wildcard' | 'words' /
+		{
+			open_call( 1 )
+			input->push( make_token( typeid<function>, input->pull( match_length ) ) )
+		}
+		token function2 /
+			'addprefix' | 'addsuffix' | 'file' | 'filter' | 'filter-out' |
+			'findstring' | 'join' | 'word' /
+		{
+			open_call( 2 )
+			input->push( make_token( typeid<function>, input->pull( match_length ) ) )
+		}
+		token function3 /'foreach' | 'if' | 'let' | 'patsubst' | 'subst' | 'wordlist'/
+		{
+			open_call( 3 )
+			input->push( make_token( typeid<function>, input->pull( match_length ) ) )
+		}
+		token function5 /'intcmp'/
+		{
+			open_call( 5 )
+			input->push( make_token( typeid<function>, input->pull( match_length ) ) )
+		}
+		token function_any /'and' | 'call' | 'or'/
+		{
+			open_call( 0 )
+			input->push( make_token( typeid<function>, input->pull( match_length ) ) )
+		}
+
+		rl var_special /[ \t\r\n(){},:=$\\]/
+		token var_text /( ^var_special | '\\' ^var_special | '\\\\' )+/
+		token var_backslash /'\\' [ \t(){},:=]/
+			{ input->push( make_token( typeid<var_text>, input->pull( 1 ) ) ) }
+
+		token ref_sp /( blank | join )+/
+		token ref_newline /newline/
+		{
+			if ( MultiLine )
+				input->push( make_token( typeid<ref_sp>, input->pull( match_length ) ) )
+			else
+				input->push( make_token( typeid<nl>, input->pull( match_length ) ) )
+		}
+
+		literal `: `=
+	end
+
+	#
+	# The arguments of a function or an ifeq, and all brackets in references.
+	#
+	lex
+		rl arg_special /[\r\n(){},$\\]/
+		token arg_text /( ^arg_special | '\\' ^arg_special | '\\\\' )+/
+		token arg_backslash /'\\' [(){},]/
+			{ input->push( make_token( typeid<arg_text>, input->pull( 1 ) ) ) }
+
+		token arg_join /join blank*/
+		token arg_newline /newline/
+		{
+			if ( MultiLine )
+				input->push( make_token( typeid<arg_text>, input->pull( match_length ) ) )
+			else
+				input->push( make_token( typeid<nl>, input->pull( match_length ) ) )
+		}
+
+		# A comma that separates arguments.
+		token comma //
+
+		# A comma or a bracket that is text.
+		token ref_char //
+
+		# Make counts only the kind of bracket that the reference opened with.
+		token bracket_or_comma /[(){},]/
+		{
+			B: bracket = Brackets->top
+			C: str = input->pull( 1 )
+			if ( C == ',' && B->Commas != 0 && B->Depth == 0 ) {
+				B->Commas = B->Commas - 1
+				input->push( make_token( typeid<comma>, C ) )
+			}
+			else if ( C == B->Close ) {
+				if ( B->Depth == 0 || ( B->Name && ! B->Expanded ) ) {
+					Brackets->pop()
+					input->push( make_token( typeid<ref_end>, '' ) )
+					input->push( make_token( typeid<ref_close>, C ) )
+				}
+				else {
+					B->Depth = B->Depth - 1
+					input->push( make_token( typeid<ref_char>, C ) )
+				}
+			}
+			else {
+				if ( ( C == '(' && B->Close == ')' ) || ( C == '{' && B->Close == '}' ) )
+					B->Depth = B->Depth + 1
+				input->push( make_token( typeid<ref_char>, C ) )
+			}
+		}
+	end
+
+	#
+	# The operands of an ifeq.
+	#
+	lex
+		token paren_open /'('/
+		{
+			open_bracket( ')', 1, false )
+			input->push( make_token( typeid<paren_open>, input->pull( 1 ) ) )
+		}
+	end
+
+	lex
+		token dquote /'"'/
+		token dquote_text /( [^"$\\\r\n] | '\\' [^"$\r\n] )+/
+		token dquote_backslash /'\\"'/
+			{ input->push( make_token( typeid<dquote_text>, input->pull( 1 ) ) ) }
+	end
+
+	lex
+		token squote /"'"/
+		token squote_text /( [^'$\\\r\n] | '\\' [^'$\r\n] )+/
+		token squote_backslash /"\\'"/
+			{ input->push( make_token( typeid<squote_text>, input->pull( 1 ) ) ) }
+	end
+
+	#
+	# References to variables and calls of functions.
+	#
+
+	def reference
+		[ref_open ref_close] :Empty
+	|	[ref_open call ref_close] :Call
+	|	[ref_open variable ref_close] :Variable
+	|	[ref_open variable `: From: subst_from `= To: subst_to ref_close] :Subst
+	|	[ref_open variable `: From: subst_from ref_close] :Colon
+	|	[dollar] :Dollar
+	|	[short_ref] :Short
+	|	[null_ref] :Null
+
+	def call
+		[function ref_sp arg_list]
+
+	def arg_list
+		[arg comma arg_list]
+	|	[arg]
+
+	def arg
+		[arg_part*]
+
+	def arg_part
+		[arg_text]
+	|	[arg_join]
+	|	[ref_char]
+	|	[reference ref_end]
+	|	[backslash]
+
+	# The name of a function with a blank after it is a call, so it can't start
+	# the name of a variable.
+	def variable
+		[function]
+	|	[function var_piece var_part*]
+	|	[var_piece var_part*]
+	|	[ref_sp var_part*]
+
+	def var_piece
+		[var_text]
+	|	[ref_char]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def var_part
+		[var_piece]
+	|	[ref_sp]
+	|	[function]
+
+	def subst_from
+		[subst_from_part*]
+
+	def subst_from_part
+		[var_part]
+	|	[`:]
+
+	def subst_to
+		[subst_to_part*]
+
+	def subst_to_part
+		[var_part]
+	|	[`:]
+	|	[`=]
+
+	#
+	# Words.
+	#
+
+	def name
+		[name_part+]
+
+	def name_part
+		[name_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	# The name in a define can have blanks in it.
+	def define_name
+		[name sp define_name]
+	|	[name sp]
+	|	[name]
+
+	def target
+		[target_part+]
+
+	def target_part
+		[target_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def targets
+		[target sp targets]
+	|	[target sp]
+	|	[target]
+
+	def prereq
+		[prereq_part+]
+
+	def prereq_part
+		[prereq_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def prereqs
+		[prereq sp prereqs]
+	|	[prereq sp]
+	|	[prereq]
+
+	def word
+		[word_part+]
+
+	def word_part
+		[word_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def words
+		[word sp words]
+	|	[word sp]
+	|	[word]
+
+	# What follows a directive.
+	def args
+		[sp words]
+	|	[sp]
+
+	def eol
+		[comment? nl]
+	|	[comment? eof]
+
+	def blank_line
+		[indent nl]
+	|	[indent comment eol]
+	|	[indent eof]
+
+	#
+	# Variables.
+	#
+
+	def modifier
+		[modifier_word sp]
+
+	def modifier_word
+		[`export]
+	|	[`override]
+	|	[`private]
+
+	def value
+		[value_part*]
+
+	def value_part
+		[value_text]
+	|	[value_join]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def assignment
+		[name sp? assign_op value]
+		{
+			InRule = false
+			if ( $r1 == '.RECIPEPREFIX' ) {
+				Value: str = $r4
+				if ( Value.length == 0 )
+					RecipePrefix = "\t"
+				else
+					RecipePrefix = Value.prefix( 1 )
+			}
+		}
+
+	# Text after the operator is an error that make only warns about.
+	def define_head
+		[`define sp define_name]
+			{ InRule = false }
+	|	[`define sp define_name assign_op Extra: words?]
+			{ InRule = false }
+
+	# With an eol in place of the nl, the parser would look for the start of an
+	# ordinary line after it.
+	def define
+		[define_head comment? nl Body: define_text* endef_line]
+
+	def undefine
+		[`undefine sp define_name]
+			{ InRule = false }
+
+	def export_vars
+		[`export Args: args?] :Export
+			{ InRule = false }
+	|	[`unexport Args: args?] :Unexport
+			{ InRule = false }
+
+	#
+	# Other directives.
+	#
+
+	def include_files
+		[include_word Args: args?]
+			{ InRule = false }
+
+	def include_word
+		[`include]
+	|	[`-include]
+	|	[`sinclude]
+
+	def load_files
+		[load_word Args: args?]
+			{ InRule = false }
+
+	def load_word
+		[`load]
+	|	[`-load]
+
+	def vpath
+		[`vpath Args: args?]
+			{ InRule = false }
+
+	#
+	# Rules.
+	#
+
+	def rule_sep
+		[colon]
+	|	[rule_op]
+
+	# A variable that is set for some targets alone.
+	def target_assignment
+		[targets rule_sep Modifiers: modifier* assignment]
+			{ not_prefixed() }
+
+	def order_only
+		[bar prereqs?]
+
+	# The second form is a static pattern rule.
+	def rule_head
+		[Targets: targets? rule_sep Prereqs: prereqs? OrderOnly: order_only?] :Plain
+		{
+			not_prefixed()
+			InRule = true
+		}
+	|	[Targets: targets? rule_sep Pattern: prereqs colon Prereqs: prereqs?
+			OrderOnly: order_only?] :Static
+		{
+			not_prefixed()
+			InRule = true
+		}
+
+	def recipe_part
+		[recipe_text]
+	|	[recipe_join]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def recipe_end
+		[nl]
+	|	[eof]
+
+	def recipe_line
+		[recipe_prefix Flags: recipe_flags? Text: recipe_part* recipe_end]
+
+	def inline_recipe
+		[semi Flags: recipe_flags? Text: recipe_part* recipe_end]
+
+	# A recipe has the blank lines and comments between its lines, but not the
+	# ones after its last line. It has a conditional if there is nothing but
+	# recipe lines in it.
+	def recipe_item
+		[blank_line<* recipe_line]
+	|	[blank_line<* recipe_conditional]
+
+	def rule
+		[rule_head eol Recipe: recipe_item*]
+	|	[rule_head inline_recipe Recipe: recipe_item*]
+
+	#
+	# Conditionals.
+	#
+
+	def operand
+		[dquote dquote_part* dquote]
+	|	[squote squote_part* squote]
+
+	def dquote_part
+		[dquote_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def squote_part
+		[squote_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def condition
+		[`ifeq sp paren_open Left: arg comma Right: arg ref_close ref_end] :Equal
+	|	[`ifneq sp paren_open Left: arg comma Right: arg ref_close ref_end] :NotEqual
+	|	[`ifeq sp Left: operand sp? Right: operand] :EqualQuoted
+	|	[`ifneq sp Left: operand sp? Right: operand] :NotEqualQuoted
+	|	[`ifdef sp word] :Defined
+	|	[`ifndef sp word] :NotDefined
+
+	# Text after a condition, an else or an endif is an error that make only
+	# warns about.
+	def if_head
+		[condition Extra: args?]
+			{ open_branches() }
+
+	def else_head
+		[`else sp condition Extra: args?]
+			{ next_branch( false ) }
+	|	[`else Extra: args?]
+			{ next_branch( true ) }
+
+	def endif_head
+		[`endif Extra: args?]
+			{ close_branches() }
+
+	def conditional
+		[indent if_head eol Then: statement* Else: else_branch* indent endif_head eol]
+
+	def else_branch
+		[indent else_head eol Then: statement*]
+
+	def recipe_conditional
+		[indent if_head eol Then: recipe_item* blank_line<* Else: recipe_else_branch*
+			indent endif_head eol]
+
+	def recipe_else_branch
+		[indent else_head eol Then: recipe_item* blank_line<*]
+
+	#
+	# The makefile.
+	#
+
+	# References with nothing but blanks between them.
+	def expansion
+		[refs]
+		{
+			not_prefixed()
+			InRule = false
+		}
+
+	def refs
+		[reference ref_end sp? refs]
+	|	[reference ref_end sp?]
+
+	# A recipe line is a statement when it comes after a conditional that is not
+	# part of a recipe, such as one that picks between two rules.
+	def statement
+		[recipe_line] :Recipe commit
+	|	[conditional] :Conditional commit
+	|	[indent Modifiers: modifier* assignment eol] :Assignment commit
+	|	[indent Modifiers: modifier* define] :Define commit
+	|	[indent Modifiers: modifier* undefine eol] :Undefine commit
+	|	[indent export_vars eol] :Export commit
+	|	[indent include_files eol] :Include commit
+	|	[indent load_files eol] :Load commit
+	|	[indent vpath eol] :Vpath commit
+	|	[indent target_assignment eol] :TargetAssignment commit
+	|	[indent rule] :Rule commit
+	|	[indent expansion eol] :Expansion commit
+	|	[blank_line] :Blank commit
+
+	def start
+		[bom? Statements: statement* eof?]
+
+	# The body of a define, which make reads only when it expands the variable.
+	def template_part
+		[template_text]
+	|	[reference ref_end]
+	|	[backslash]
+
+	def template
+		[template_part*]
+end
+
+makefile new_makefile()
+{
+	M: makefile = new makefile()
+	M->Brackets = new list<makefile::bracket>()
+	M->Branches = new list<makefile::branch>()
+	M->RecipePrefix = "\t"
+	return M
+}
+
+# Parse a makefile. Gives nil if there is a parse error, with the message in
+# error.
+makefile::start parse_makefile( Input: stream )
+{
+	C: makefile = new_makefile()
+	End: makefile::eof = make_token( typeid<makefile::eof>, '' )
+	parse_tree M: makefile::start( C )[ Input End ]
+	return M
+}
+
+# Parse the body of a define, or any other text that make expands.
+makefile::template parse_template( Text: str )
+{
+	C: makefile = new_makefile()
+	C->MultiLine = true
+	parse T: makefile::template( C )[ Text ]
+	return T
+}

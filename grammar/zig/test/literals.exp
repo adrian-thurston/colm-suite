@@ -1,0 +1,145 @@
+const integers
+  value
+    init
+      number 0
+      number 7
+      number 1234
+      number 1_000_000
+      number 0b0
+      number 0b1010_1010
+      number 0o17
+      number 0o7_7
+      number 0xff
+      number 0xDEAD_beef
+const floats
+  value
+    init
+      number 0.0
+      number 1.5
+      number 1_0.2_5
+      number 1e10
+      number 1E+10
+      number 1.5e-1_0
+      number 0e0
+      number 1e05
+const hex_floats
+  value
+    init
+      number 0x1.8
+      number 0x1.8p3
+      number 0x1P-3
+      number 0xa.bp+1_0
+      number 0x1p05
+const ranges
+  value
+    slice
+      id a
+      number 1
+      end
+        number 2
+const of_number
+  value
+    slice
+      id a
+      number 1.5
+const chars
+  value
+    init
+      char 'a'
+      char ' '
+      char '"'
+      char '\''
+      char '\\'
+      char '\n'
+      char '\r'
+      char '\t'
+      char '\x7f'
+      char '\u{1F600}'
+const strings
+  value
+    init
+      string ""
+      string "a b"
+      string "\""
+      string "'"
+      string "\\"
+      string "\n\r\t\'"
+      string "\x00\xff"
+      string "\u{e9}\u{10ffff}"
+const not_comments
+  value
+    init
+      string "// a"
+      string "/// b"
+      string "//! c"
+      char '/'
+const lines
+  value
+    multiline
+      line \\one
+      line \\  "two" \n // not a comment
+      line \\
+      line \\
+const lines_apart
+  value
+    call
+      id f
+      multiline
+        line \\one
+        line \\two
+      id a
+const @"a name"
+  value
+    +
+      +
+        id @"other name"
+        id @"\x41\u{42}"
+      id @""
+const almost_keywords
+  value
+    init
+      id iff
+      id fn_
+      id _
+      id __
+      id _1
+      id If
+      id structs
+      id error_
+      id anytype_
+      id usingnamespace
+      id async
+const almost_builtins
+  value
+    init
+      @import
+        string "a"
+      @a1_
+doc /// é ∆ 😀 in a doc comment.
+const not_ascii
+  value
+    init
+      string "é ∆ 😀"
+      char 'é'
+      char '∆'
+      char '😀'
+const not_ascii_lines
+  value
+    multiline
+      line \\é ∆ 😀
+doc ///
+doc ///! A doc comment, which has a ! in it.
+doc /// // The same.
+const documented
+  value
+    number 1
+const divided
+  value
+    /
+      id a
+      id b
+const a
+  value
+    +
+      id b
+      id c

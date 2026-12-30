@@ -1,0 +1,925 @@
+#
+# Zig, as the compiler's own parser reads it in version 0.16. The names follow
+# the PEG grammar at the end of the language reference where they can. Start at
+# program, for a file.
+#
+# Colm tries alternatives in order, and backs up when one fails. A commit drops
+# the alternatives left, so none may be needed past a block_statement, a
+# container_declaration or a container_field. That is why the lists of members
+# are left-recursive, and why precedence settles the choices it can.
+#
+# Some checks the compiler's parser makes aren't grammar, and aren't made here:
+#   - uneven space around a binary operator, a +b, and a && b
+#   - a pointer qualifier given twice, *const const T
+#   - a for loop with fewer or more captures than operands
+#   - two characters in a 'x' that take two bytes each, not one that takes four
+#   - control characters in strings and comments
+#
+# Two things the compiler takes are errors here: a file that starts with a byte
+# order mark, and one that ends in an empty comment, //, with no line break.
+#
+
+lex
+	#
+	# Keywords
+	#
+	literal
+		`addrspace    `align        `allowzero    `and          `anyframe
+		`anytype      `asm          `break        `callconv     `catch
+		`comptime     `const        `continue     `defer        `else
+		`enum         `errdefer     `error        `export       `extern
+		`fn           `for          `if           `inline       `linksection
+		`noalias      `noinline     `nosuspend    `opaque       `or
+		`orelse       `packed       `pub          `resume       `return
+		`struct       `suspend      `switch       `test         `threadlocal
+		`try          `union        `unreachable  `var          `volatile
+		`while
+
+	#
+	# Punctuation
+	#
+	literal
+		`(     `)     `{     `}     `[     `]
+		`;     `:     `,     `.     `..    `...   `.*    `->    `=>
+		`!     `~     `?     `&     `^     `|     `||
+		`==    `!=    `<     `>     `<=    `>=
+		`<<    `<<|   `>>
+		`+     `++    `+%    `+|
+		`-     `-%    `-|
+		`*     `**    `*%    `*|
+		`/     `%
+		`=     `+=    `-=    `*=    `/=    `%=    `&=    `^=    `|=
+		`<<=   `<<|=  `>>=
+		`+%=   `-%=   `*%=   `+|=   `-|=   `*|=
+
+	#
+	# Numbers
+	#
+	rl dec_int   / '0' | [1-9] ( '_'? [0-9] )* /
+	rl digits    / [0-9] ( '_'? [0-9] )* /
+	rl hex_int   / xdigit ( '_'? xdigit )* /
+
+	token integer /
+		dec_int |
+		'0b' [01] ( '_'? [01] )* |
+		'0o' [0-7] ( '_'? [0-7] )* |
+		'0x' hex_int
+	/
+
+	token float /
+		dec_int '.' digits ( [eE] [+\-]? digits )? |
+		dec_int [eE] [+\-]? digits |
+		'0x' hex_int '.' hex_int ( [pP] [+\-]? digits )? |
+		'0x' hex_int [pP] [+\-]? digits
+	/
+
+	# Any other text that starts as a number does, such as 01, 0b12 or 1.x,
+	# is one bad token, not a number and then something else. No def takes it.
+	rl number_char / [0-9a-zA-Z_] | [eEpP] [+\-] /
+	token bad_number
+		/ [0-9] number_char* ( '.' [0-9a-zA-Z_] number_char* )? /
+
+	#
+	# Strings, characters and names
+	#
+	rl escape / '\\' ( [nrt\\'"] | 'x' xdigit xdigit | 'u{' xdigit+ '}' ) /
+
+	token string
+		/ '"' ( [^\\"\n] | escape )* '"' /
+
+	# One line of a multiline string. The line break isn't part of the token.
+	token line_string
+		/ '\\\\' [^\n]* /
+
+	# A character that isn't ASCII is two to four bytes of UTF-8.
+	token char
+		/ "'" ( ( ascii - [\\'\n] ) | ( ^ascii ){2,4} | escape ) "'" /
+
+	token id
+		/ [a-zA-Z_] [a-zA-Z0-9_]* | '@' string /
+
+	token builtin
+		/ '@' [a-zA-Z_] [a-zA-Z0-9_]* /
+
+	#
+	# Comments. A doc comment is a token, since only some places take one. Four
+	# slashes start a plain comment.
+	#
+	token container_doc_comment
+		/ '//!' [^\n]* /
+
+	token doc_comment
+		/ '///' ( [^/\n] [^\n]* )? /
+
+	# Ignored text can be scanned for by itself, with the doc comments left out.
+	# An empty comment includes its line break so that it can't be the start of a
+	# doc comment then. So one that ends the file without a line break is an error.
+	ignore comment
+		/ '//' '\n' | '//' [^/!\n] [^\n]* | '////' [^\n]* /
+
+	ignore / [ \t\r\n]+ /
+end
+
+#
+# Precedence, lowest first.
+#
+# The first two levels are for expressions that end in another expression. That
+# one goes as far as it can: return a + b is return (a + b), and an else goes
+# with the nearest if.
+#
+
+nonassoc `return , `break , `continue , `comptime , `nosuspend , `resume , `if , `for , `while
+nonassoc `else
+left     `or
+left     `and
+nonassoc `== , `!= , `< , `> , `<= , `>=
+left     `& , `^ , `| , `orelse , `catch
+left     `<< , `<<| , `>>
+left     `+ , `- , `++ , `+% , `-% , `+| , `-|
+left     `|| , `* , `/ , `% , `** , `*% , `*|
+
+#
+# Containers. A file is the inside of a struct.
+#
+
+def program
+	[container_members]
+
+def container_members
+	[Docs: container_doc_comment* members]
+
+# Declarations, then fields, then declarations: none can stand between two
+# fields. Only the last field can go without its comma, and not if a
+# declaration follows.
+def members
+	[declarations]
+|	[fields]
+|	[declarations container_field]
+|	[fields container_field]
+|	[more_declarations]
+
+def declarations
+	[List: declarations container_declaration]
+|	[]
+
+def fields
+	[declarations container_field `,]
+|	[List: fields container_field `,]
+
+def more_declarations
+	[fields container_declaration]
+|	[List: more_declarations container_declaration]
+
+def doc_comments
+	[doc_comment+]
+
+def container_declaration
+	[doc_comments pub_decl] commit
+|	[pub_decl] commit
+|	[test_decl] commit
+|	[comptime_decl] commit
+
+def test_decl
+	[`test Name: string block]
+|	[`test Name: id block]
+|	[`test block]
+
+def comptime_decl
+	[`comptime block]
+
+def pub_decl
+	[`pub decl]
+|	[decl]
+
+def decl
+	[fn_decl] :Function
+|	[`export fn_decl] :ExportFunction
+|	[`inline fn_decl] :InlineFunction
+|	[`noinline fn_decl] :NoinlineFunction
+|	[`extern Library: string? fn_proto `;] :ExternFunction
+|	[global_var_decl] :Variable
+|	[`export global_var_decl] :ExportVariable
+|	[`extern Library: string? global_var_decl] :ExternVariable
+
+def fn_decl
+	[fn_proto block] :Body
+|	[fn_proto `;] :Proto
+
+def global_var_decl
+	[ThreadLocal: `threadlocal`? var_decl_proto `= expr `;] :Value
+|	[ThreadLocal: `threadlocal`? var_decl_proto `;] :NoValue
+
+# A field without a name is a tuple's field, or an enum's name for a value.
+def container_field
+	[doc_comments field] commit
+|	[field] commit
+
+def field
+	[`comptime Name: id `: type_expr Align: byte_align? Value: field_value?] :ComptimeNamed
+|	[`comptime type_expr Align: byte_align? Value: field_value?] :Comptime
+	{
+		if ( starts_with_label( r2 ) )
+			reject
+	}
+|	[Name: id `: type_expr Align: byte_align? Value: field_value?] :Named
+|	[type_expr Align: byte_align? Value: field_value?] :Plain
+	{
+		# This is a function without its body or semicolon.
+		if match r1 [fn_proto]
+			reject
+		if ( starts_with_label( r1 ) || starts_with_comptime( r1 ) )
+			reject
+	}
+
+def field_value
+	[`= expr]
+
+#
+# Functions and variables
+#
+
+def fn_proto
+	[
+		`fn Name: id? `( param_decl_list `)
+		Align: byte_align? AddrSpace: addr_space? LinkSection: link_section?
+		CallConv: call_conv? Inferred: `!`? type_expr
+	]
+
+def param_decl_list
+	[params `,`?]
+|	[params `, `... `,`?]
+|	[`... `,`?]
+|	[]
+
+def params
+	[List: params `, param_decl]
+|	[param_decl]
+
+def param_decl
+	[Docs: doc_comments? `comptime Name: id `: param_type] :ComptimeNamed
+|	[Docs: doc_comments? `comptime param_type] :Comptime
+	{
+		if ( r3.type_expr && starts_with_label( r3.type_expr ) )
+			reject
+	}
+|	[Docs: doc_comments? `noalias Name: id `: param_type] :NoaliasNamed
+|	[Docs: doc_comments? `noalias param_type] :Noalias
+	{
+		if ( r3.type_expr && starts_with_label( r3.type_expr ) )
+			reject
+	}
+|	[Docs: doc_comments? Name: id `: param_type] :Named
+|	[Docs: doc_comments? param_type] :Plain
+	{
+		if ( r2.type_expr ) {
+			if ( starts_with_label( r2.type_expr ) || starts_with_comptime( r2.type_expr ) )
+				reject
+		}
+	}
+
+def param_type
+	[`anytype]
+|	[type_expr]
+
+def var_decl_proto
+	[
+		var_kind Name: id Type: var_type?
+		Align: byte_align? AddrSpace: addr_space? LinkSection: link_section?
+	]
+
+def var_kind
+	[`const]
+|	[`var]
+
+def var_type
+	[`: type_expr]
+
+def byte_align
+	[`align `( expr `)]
+
+def addr_space
+	[`addrspace `( expr `)]
+
+def link_section
+	[`linksection `( expr `)]
+
+def call_conv
+	[`callconv `( expr `)]
+
+#
+# Statements
+#
+
+def block
+	[`{ block_statements `}]
+
+def block_statements
+	[List: block_statements block_statement]
+|	[]
+
+# A statement that starts with a block, an if, a loop or a switch ends where
+# that does, though an expression can start with one too. So statements come
+# before expressions.
+def block_statement
+	[statement] commit
+|	[`defer block_expr_statement] :Defer commit
+|	[`errdefer Capture: payload? block_expr_statement] :Errdefer commit
+|	[var_statement] :Var commit
+	{
+		E: expr = first_target( r1 )
+		if ( E && starts_with_statement( E ) )
+			reject
+	}
+|	[`comptime var_statement] :Comptime commit
+	{
+		E: expr = first_target( r2 )
+		if ( E && starts_with_block( E ) )
+			reject
+	}
+
+# What an else takes, too.
+def statement
+	[if_statement] :If
+|	[labeled_loop_statement] :Loop
+|	[block_expr] :Block
+|	[switch_expr] :Switch
+|	[`nosuspend block_expr_statement] :Nosuspend
+|	[`suspend block_expr_statement] :Suspend
+|	[`comptime block_expr] :ComptimeBlock
+|	[`comptime assign_expr `;] :Comptime
+	{
+		if ( starts_with_block( first_expr( r2 ) ) )
+			reject
+	}
+|	[assign_expr `;] :Assign
+	{
+		if ( starts_with_statement( first_expr( r1 ) ) )
+			reject
+	}
+
+def block_expr_statement
+	[block_expr]
+|	[assign_expr `;]
+	{
+		if ( starts_with_block( first_expr( r1 ) ) )
+			reject
+	}
+
+def block_expr
+	[block_label block]
+|	[block]
+
+def block_label
+	[id `:]
+
+def if_statement
+	[
+		`if `( Cond: expr `) Capture: ptr_payload? block_expr
+		`else ErrorCapture: payload? Else: statement
+	]
+|	[`if `( Cond: expr `) Capture: ptr_payload? block_expr]
+|	[
+		`if `( Cond: expr `) Capture: ptr_payload? body_expr
+		`else ErrorCapture: payload? Else: statement
+	]
+|	[`if `( Cond: expr `) Capture: ptr_payload? body_expr `;]
+
+# The body of an if or a loop, when it isn't a block.
+def body_expr
+	[assign_expr]
+	{
+		if ( starts_with_block( first_expr( r1 ) ) )
+			reject
+	}
+
+def labeled_loop_statement
+	[block_label loop_statement]
+|	[loop_statement]
+
+def loop_statement
+	[`inline for_statement]
+|	[`inline while_statement]
+|	[for_statement]
+|	[while_statement]
+
+def for_statement
+	[`for `( for_args `) ptr_list_payload block_expr `else Else: statement]
+|	[`for `( for_args `) ptr_list_payload block_expr]
+|	[`for `( for_args `) ptr_list_payload body_expr `else Else: statement]
+|	[`for `( for_args `) ptr_list_payload body_expr `;]
+
+def while_statement
+	[
+		`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? block_expr
+		`else ErrorCapture: payload? Else: statement
+	]
+|	[`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? block_expr]
+|	[
+		`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? body_expr
+		`else ErrorCapture: payload? Else: statement
+	]
+|	[`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? body_expr `;]
+
+def while_continue
+	[`: `( assign_expr `)]
+
+# A declaration, or a destructuring that declares at least one variable.
+def var_statement
+	[var_decl_proto `= expr `;] :Decl
+|	[var_targets `= expr `;] :Destructure
+
+def var_targets
+	[var_decl_proto `, var_target]
+|	[First: expr `, var_decl_proto]
+|	[expr_targets `, var_decl_proto]
+|	[List: var_targets `, var_target]
+
+def var_target
+	[var_decl_proto]
+|	[expr]
+
+def expr_targets
+	[First: expr `, expr]
+|	[List: expr_targets `, expr]
+
+def assign_expr
+	[Left: expr assign_op Right: expr] :Assign
+|	[expr_targets `= Right: expr] :Destructure
+|	[expr] :Expr
+
+def assign_op
+	[`=]  | [`+=] | [`-=] | [`*=] | [`/=] | [`%=]
+|	[`&=] | [`^=] | [`|=] | [`<<=] | [`<<|=] | [`>>=]
+|	[`+%=] | [`-%=] | [`*%=] | [`+|=] | [`-|=] | [`*|=]
+
+#
+# Captures
+#
+
+def payload
+	[`| id `|]
+
+def ptr_payload
+	[`| ptr_name `|]
+
+def ptr_index_payload
+	[`| ptr_name `|]
+|	[`| ptr_name `, Index: id `|]
+
+def ptr_list_payload
+	[`| ptr_names `,`? `|]
+
+def ptr_names
+	[List: ptr_names `, ptr_name]
+|	[ptr_name]
+
+def ptr_name
+	[`* id]
+|	[id]
+
+def for_args
+	[for_arg_list `,`?]
+
+def for_arg_list
+	[List: for_arg_list `, for_arg]
+|	[for_arg]
+
+def for_arg
+	[expr] :Expr
+|	[Start: expr `..] :Open
+|	[Start: expr `.. End: expr] :Range
+
+#
+# Expressions
+#
+
+def expr
+	[Left: expr `or Right: expr] :Or
+|	[Left: expr `and Right: expr] :And
+|	[Left: expr `== Right: expr] :Equal
+|	[Left: expr `!= Right: expr] :NotEqual
+|	[Left: expr `< Right: expr] :Less
+|	[Left: expr `> Right: expr] :Greater
+|	[Left: expr `<= Right: expr] :LessEqual
+|	[Left: expr `>= Right: expr] :GreaterEqual
+|	[Left: expr `& Right: expr] :BitAnd
+|	[Left: expr `^ Right: expr] :BitXor
+|	[Left: expr `| Right: expr] :BitOr
+|	[Left: expr `orelse Right: expr] :Orelse
+|	[Left: expr `catch Capture: payload? Right: expr] :Catch
+|	[Left: expr `<< Right: expr] :Shl
+|	[Left: expr `<<| Right: expr] :ShlSat
+|	[Left: expr `>> Right: expr] :Shr
+|	[Left: expr `+ Right: expr] :Add
+|	[Left: expr `- Right: expr] :Sub
+|	[Left: expr `++ Right: expr] :Concat
+|	[Left: expr `+% Right: expr] :AddWrap
+|	[Left: expr `-% Right: expr] :SubWrap
+|	[Left: expr `+| Right: expr] :AddSat
+|	[Left: expr `-| Right: expr] :SubSat
+|	[Left: expr `|| Right: expr] :MergeErrors
+|	[Left: expr `* Right: expr] :Mul
+|	[Left: expr `/ Right: expr] :Div
+|	[Left: expr `% Right: expr] :Mod
+|	[Left: expr `** Right: expr] :Repeat
+|	[Left: expr `*% Right: expr] :MulWrap
+|	[Left: expr `*| Right: expr] :MulSat
+|	[prefix_expr] :Prefix
+
+def prefix_expr
+	[`! prefix_expr] :Not
+|	[`- prefix_expr] :Negate
+|	[`~ prefix_expr] :BitNot
+|	[`-% prefix_expr] :NegateWrap
+|	[`& prefix_expr] :AddressOf
+|	[`try prefix_expr] :Try
+|	[primary_expr] :Primary
+
+def primary_expr
+	[asm_expr] :Asm
+|	[if_expr] :If
+|	[labeled_loop_expr] :Loop
+|	[block] :Block
+|	[`break Label: break_label? expr] :BreakValue
+|	[`break Label: break_label?] :Break
+|	[`continue Label: break_label? expr] :ContinueValue
+|	[`continue Label: break_label?] :Continue
+|	[`return expr] :ReturnValue
+|	[`return] :Return
+|	[`comptime expr] :Comptime
+|	[`nosuspend expr] :Nosuspend
+|	[`resume expr] :Resume
+|	[plain_type init_list] :Init
+|	[plain_type] :Type
+
+def break_label
+	[`: id]
+
+def if_expr
+	[
+		`if `( Cond: expr `) Capture: ptr_payload? Then: expr
+		`else ErrorCapture: payload? Else: expr
+	]
+|	[`if `( Cond: expr `) Capture: ptr_payload? Then: expr]
+
+def labeled_loop_expr
+	[block_label loop_expr]
+|	[loop_expr]
+
+def loop_expr
+	[`inline for_expr]
+|	[`inline while_expr]
+|	[for_expr]
+|	[while_expr]
+
+def for_expr
+	[`for `( for_args `) ptr_list_payload Body: expr `else Else: expr]
+|	[`for `( for_args `) ptr_list_payload Body: expr]
+
+def while_expr
+	[
+		`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? Body: expr
+		`else ErrorCapture: payload? Else: expr
+	]
+|	[`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? Body: expr]
+
+def switch_expr
+	[block_label `switch `( expr `) `{ Prongs: switch_prongs? `}]
+|	[`switch `( expr `) `{ Prongs: switch_prongs? `}]
+
+def switch_prongs
+	[switch_prong_list `,`?]
+
+def switch_prong_list
+	[List: switch_prong_list `, switch_prong]
+|	[switch_prong]
+
+def switch_prong
+	[`inline switch_case `=> Capture: ptr_index_payload? single_assign_expr]
+|	[switch_case `=> Capture: ptr_index_payload? single_assign_expr]
+
+def switch_case
+	[`else]
+|	[switch_items `,`?]
+
+def switch_items
+	[List: switch_items `, switch_item]
+|	[switch_item]
+
+def switch_item
+	[expr]
+|	[Start: expr `... End: expr]
+
+def single_assign_expr
+	[Left: expr assign_op Right: expr]
+|	[expr]
+
+def init_list
+	[`{ field_inits `,`? `}] :Fields
+|	[`{ expr_list `,`? `}] :Elements
+|	[`{ `}] :Empty
+
+def field_inits
+	[List: field_inits `, field_init]
+|	[field_init]
+
+def field_init
+	[`. Name: id `= expr]
+
+def expr_list
+	[List: expr_list `, expr]
+|	[expr]
+
+def arguments
+	[expr_list `,`?]
+|	[]
+
+#
+# Assembly
+#
+
+def asm_expr
+	[`asm Volatile: `volatile`? `( expr Outputs: asm_output? `)]
+
+def asm_output
+	[`: Items: asm_output_items? Inputs: asm_input?]
+
+def asm_output_items
+	[asm_output_list `,`?]
+
+def asm_output_list
+	[List: asm_output_list `, asm_output_item]
+|	[asm_output_item]
+
+def asm_output_item
+	[`[ Name: id `] string `( `-> type_expr `)]
+|	[`[ Name: id `] string `( Variable: id `)]
+
+def asm_input
+	[`: Items: asm_input_items? Clobbers: asm_clobbers?]
+
+def asm_input_items
+	[asm_input_list `,`?]
+
+def asm_input_list
+	[List: asm_input_list `, asm_input_item]
+|	[asm_input_item]
+
+def asm_input_item
+	[`[ Name: id `] string `( expr `)]
+
+def asm_clobbers
+	[`: expr]
+
+#
+# Types, which are expressions too. A type_expr is what goes where only a type
+# can. There, the parts of an if or a loop are types, and nothing can follow
+# them. A plain_type can be a whole expression.
+#
+
+def type_expr
+	[if_type] :If
+|	[labeled_loop_type] :Loop
+|	[`comptime type_expr] :Comptime
+|	[plain_type] :Plain
+
+def plain_type
+	[suffix_expr `! type_expr] :ErrorUnion
+|	[suffix_expr] :Suffix
+|	[fn_proto] :Function
+|	[`? type_expr] :Optional
+|	[`* Modifiers: ptr_modifier* type_expr] :Pointer
+|	[`** Modifiers: ptr_modifier* type_expr] :PointerPointer
+|	[`[ `* `] Modifiers: ptr_modifier* type_expr] :ManyPointer
+|	[`[ `* `: Sentinel: expr `] Modifiers: ptr_modifier* type_expr] :ManyPointerSentinel
+|	[`[ `* C: id `] Modifiers: ptr_modifier* type_expr] :CPointer
+	{
+		if ( $lhs.C != "c" )
+			reject
+	}
+|	[`[ `] Modifiers: ptr_modifier* type_expr] :Slice
+|	[`[ `: Sentinel: expr `] Modifiers: ptr_modifier* type_expr] :SliceSentinel
+|	[`[ Length: expr `] type_expr] :Array
+	{
+		if ( starts_with_star( r2 ) )
+			reject
+	}
+|	[`[ Length: expr `: Sentinel: expr `] type_expr] :ArraySentinel
+	{
+		if ( starts_with_star( r2 ) )
+			reject
+	}
+|	[`anyframe `-> type_expr] :Anyframe
+
+def ptr_modifier
+	[`align `( expr `)] :Align
+|	[`align `( expr `: Start: expr `: End: expr `)] :AlignBits
+|	[addr_space] :AddrSpace
+|	[`const] :Const
+|	[`volatile] :Volatile
+|	[`allowzero] :AllowZero
+
+def if_type
+	[
+		`if `( Cond: expr `) Capture: ptr_payload? Then: type_expr
+		`else ErrorCapture: payload? Else: type_expr
+	]
+|	[`if `( Cond: expr `) Capture: ptr_payload? Then: type_expr]
+
+def labeled_loop_type
+	[block_label loop_type]
+|	[loop_type]
+
+def loop_type
+	[`inline for_type]
+|	[`inline while_type]
+|	[for_type]
+|	[while_type]
+
+def for_type
+	[`for `( for_args `) ptr_list_payload Body: type_expr `else Else: type_expr]
+|	[`for `( for_args `) ptr_list_payload Body: type_expr]
+
+def while_type
+	[
+		`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? Body: type_expr
+		`else ErrorCapture: payload? Else: type_expr
+	]
+|	[`while `( Cond: expr `) Capture: ptr_payload? Continue: while_continue? Body: type_expr]
+
+def suffix_expr
+	[Of: suffix_expr `. id] :Field
+|	[Of: suffix_expr `.*] :Deref
+|	[Of: suffix_expr `. `?] :Unwrap
+|	[Of: suffix_expr `( arguments `)] :Call
+|	[Of: suffix_expr `[ expr `]] :Index
+|	[Of: suffix_expr `[ Start: expr `.. End: expr? Sentinel: slice_sentinel? `]] :Slice
+|	[primary_type] :Primary
+
+def slice_sentinel
+	[`: expr]
+
+# What can have a label comes before a name alone. [blk: { ... }]u8 is an array
+# with a block for its length, not one of blk items with a sentinel.
+def primary_type
+	[block_label block] :Block
+|	[switch_expr] :Switch
+|	[id] :Id
+|	[builtin `( arguments `)] :Builtin
+|	[integer] :Integer
+|	[float] :Float
+|	[char] :Char
+|	[string] :String
+|	[line_string+] :MultilineString
+|	[`. id] :EnumLiteral
+|	[`. init_list] :Init
+|	[`( expr `)] :Group
+|	[`error `. id] :Error
+|	[`error `{ Names: error_names? `}] :ErrorSet
+|	[container_type] :Container
+|	[`anyframe] :Anyframe
+|	[`unreachable] :Unreachable
+
+def error_names
+	[error_name_list `,`?]
+
+def error_name_list
+	[List: error_name_list `, error_name]
+|	[error_name]
+
+def error_name
+	[Docs: doc_comments? id]
+
+def container_type
+	[Layout: `extern container_kind `{ container_members `}]
+|	[Layout: `packed container_kind `{ container_members `}]
+|	[container_kind `{ container_members `}]
+
+def container_kind
+	[`struct] :Struct
+|	[`struct `( expr `)] :StructBacked
+|	[`opaque] :Opaque
+|	[`enum] :Enum
+|	[`enum `( expr `)] :EnumTagged
+|	[`union] :Union
+|	[`union `( expr `)] :UnionTagged
+|	[`union `( `enum `)] :UnionEnum
+|	[`union `( `enum `( expr `) `)] :UnionEnumTagged
+
+#
+# What some expressions and types can't start with. The compiler's parser goes by
+# the first token or two in these places, so it never tries the other reading:
+#   - After a block, an if, a loop or a switch a statement is over, so {}; and
+#     if (a) {} + 1; are errors. So is comptime {}; since a comptime or a
+#     nosuspend at the start is the statement's.
+#   - A name and a colon start a field or a parameter, not a labeled block, and
+#     a comptime in front is the field's or the parameter's, not its type's.
+#   - A [* starts a pointer, not an array with a pointer type for its length.
+#
+
+expr first_expr( A: assign_expr )
+{
+	if ( A.Left )
+		return A.Left
+	if ( A.expr_targets ) {
+		T: expr_targets = A.expr_targets
+		while ( T.List )
+			T = T.List
+		return T.First
+	}
+	return A.expr
+}
+
+# The expression a destructuring starts with, or nil if it's a declaration.
+expr first_target( S: var_statement )
+{
+	E: expr
+	if ( S.var_targets ) {
+		V: var_targets = S.var_targets
+		while ( V.List )
+			V = V.List
+		E = V.First
+		if ( V.expr_targets ) {
+			T: expr_targets = V.expr_targets
+			while ( T.List )
+				T = T.List
+			E = T.First
+		}
+	}
+	return E
+}
+
+# The primary_expr that comes first, or nil after a prefix operator.
+primary_expr first_primary( E: expr )
+{
+	while ( E.Left )
+		E = E.Left
+	return E.prefix_expr.primary_expr
+}
+
+# The primary_type that comes first, or nil if the type starts another way.
+primary_type first_type( P: plain_type )
+{
+	T: primary_type
+	if ( P && P.suffix_expr ) {
+		S: suffix_expr = P.suffix_expr
+		while ( S.Of )
+			S = S.Of
+		T = S.primary_type
+	}
+	return T
+}
+
+bool starts_with_block( E: expr )
+{
+	P: primary_expr = first_primary( E )
+	if ( P ) {
+		T: primary_type = first_type( P.plain_type )
+		if ( P.block || ( T && T.block ) )
+			return true
+	}
+	return false
+}
+
+bool starts_with_statement( E: expr )
+{
+	P: primary_expr = first_primary( E )
+	if ( P ) {
+		T: primary_type = first_type( P.plain_type )
+		if ( P.block || P.if_expr || P.labeled_loop_expr )
+			return true
+		if ( T && ( T.block || T.switch_expr ) )
+			return true
+		switch P
+		case Comptime
+			return true
+		case Nosuspend
+			return true
+	}
+	return false
+}
+
+bool starts_with_label( T: type_expr )
+{
+	P: primary_type = first_type( T.plain_type )
+	if ( P && P.block )
+		return true
+	return false
+}
+
+bool starts_with_comptime( T: type_expr )
+{
+	if match T [`comptime type_expr]
+		return true
+	return false
+}
+
+bool starts_with_star( E: expr )
+{
+	P: primary_expr = first_primary( E )
+	if ( P && P.plain_type ) {
+		if match P.plain_type [`* ptr_modifier* type_expr]
+			return true
+	}
+	return false
+}

@@ -1,0 +1,345 @@
+container_doc //! Containers: files, structs, enums, unions and opaques.
+container_doc //!
+container_doc //! A file is the inside of a struct, so it can have fields.
+const std
+  value
+    @import
+      string "std"
+field usingnamed
+  type
+    id u8
+doc /// A field with a doc comment
+doc /// of two lines.
+field count
+  type
+    id usize
+  value
+    number 0
+field aligned
+  type
+    array
+      number 4
+      id u8
+  align
+    number 16
+  value
+    init
+      number 1
+      number 2
+      number 3
+      number 4
+field comptime fixed
+  type
+    id u32
+  value
+    number 7
+field switched
+  type
+    switch
+      id N
+      case
+        number 1
+        then
+          id u8
+      case else
+        then
+          id u16
+  value
+    number 0
+field looped
+  type
+    for
+      id N
+      body n
+        id n
+      else
+        id u8
+field labeled
+  type
+    while outer:
+      id N
+      body n
+        id n
+      else
+        id u8
+const Empty pub
+  value
+    struct
+const Point
+  value
+    struct
+      field x
+        type
+          id i32
+      field y
+        type
+          id i32
+const Trailing
+  value
+    struct
+      field x
+        type
+          id i32
+      field y
+        type
+          id i32
+const Ordered
+  value
+    struct extern
+      field a
+        type
+          id u8
+      field b
+        type
+          id u8
+        align
+          number 4
+const Bits
+  value
+    struct packed
+      tag
+        id u8
+      field low
+        type
+          id u4
+      field high
+        type
+          id u4
+const PlainBits
+  value
+    struct packed
+      field a
+        type
+          id bool
+      field b
+        type
+          id u7
+const Tuple
+  value
+    struct
+      field
+        type
+          id u8
+      field
+        type
+          pointer slice const
+            id u8
+      field comptime
+        type
+          id u32
+        value
+          number 3
+      field
+        type
+          pointer one const
+            fn
+              param
+                id u8
+              return
+                id void
+      field
+        type
+          optional
+            pointer one
+              id Tuple
+const One
+  value
+    struct
+      field
+        type
+          id u8
+const Mixed
+  value
+    struct
+      const Self
+        value
+          @This
+      var shared
+        type
+          id u8
+        value
+          number 0
+      field first
+        type
+          id u8
+      field second
+        type
+          id u8
+        value
+          number 2
+      doc /// A method.
+      fn sum pub
+        param self
+          id Self
+        return
+          id u8
+        block
+          return
+            +
+              access first
+                id self
+              access second
+                id self
+      fn none
+        return
+          id void
+        block
+      test sum
+        block
+          =
+            id _
+            id Self
+      comptime
+        block
+          =
+            id _
+            id Self
+const Color
+  value
+    enum
+      field
+        type
+          id red
+      field
+        type
+          id green
+      field
+        type
+          id blue
+const Tagged
+  value
+    enum
+      tag
+        id u8
+      field
+        type
+          id a
+        value
+          number 1
+      field
+        type
+          id b
+      field
+        type
+          id c
+        value
+          <<
+            number 1
+            number 3
+      field
+        type
+          id @"with space"
+        value
+          number 0x10
+      field
+        type
+          id _
+      fn first pub
+        return
+          id Tagged
+        block
+          return
+            literal a
+const Untagged
+  value
+    union
+      field int
+        type
+          id i32
+      field float
+        type
+          id f32
+const Raw
+  value
+    union extern
+      field word
+        type
+          id u32
+      field bytes
+        type
+          array
+            number 4
+            id u8
+const PackedUnion
+  value
+    union packed
+      field a
+        type
+          id u8
+      field b
+        type
+          id i8
+const Auto
+  value
+    union enum
+      field
+        type
+          id none
+      field some
+        type
+          id u8
+      field more
+        type
+          struct
+            field
+              type
+                id u8
+            field
+              type
+                id u8
+const AutoInt
+  value
+    union enum
+      tag
+        id u4
+      field
+        type
+          id none
+        value
+          number 1
+      field some
+        type
+          id u8
+        value
+          number 2
+const By
+  value
+    union
+      tag
+        id Color
+      field red
+        type
+          id u8
+      field green
+        type
+          id void
+      field
+        type
+          id blue
+const Handle
+  value
+    opaque
+const Methods
+  value
+    opaque
+      container_doc //! The inside of any container can start with these.
+      fn close extern
+        param
+          pointer one
+            id Methods
+        return
+          id void
+test "a string name"
+  block
+test
+  block
+    =
+      id _
+      id Point
+test Point
+  block
+comptime
+  block
+    =
+      id _
+      id Point

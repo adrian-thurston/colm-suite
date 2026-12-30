@@ -1,0 +1,992 @@
+#
+# Parses a Zig file from stdin, and prints an outline of what the parser made
+# of it: a line for each part, with the parts it is made of indented under it.
+# With -p, prints the program back from its tree instead.
+#
+include 'zig.lm'
+
+parse Program: program[ stdin ]
+
+if ( ! Program ) {
+	send stderr [error "\n"]
+	exit( 1 )
+}
+
+if ( argv->length > 0 && argv->head == "-p" ) {
+	print( Program )
+	exit( 0 )
+}
+
+container_members( "", Program.container_members )
+
+#
+# Pieces of a line. Each starts with a space, or is empty.
+#
+
+str word( Tree: any )
+{
+	if ( Tree && $Tree != "" )
+		return " " + $Tree
+	return ""
+}
+
+# The block_label is nil when there isn't one.
+str label( Label: block_label )
+{
+	if ( Label )
+		return " " + $Label.id + ":"
+	return ""
+}
+
+str ptr_name( Name: ptr_name )
+{
+	if match Name [`* id]
+		return " *" + $Name.id
+	return " " + $Name.id
+}
+
+str ptr_names( Names: ptr_names )
+{
+	if ( Names.List )
+		return ptr_names( Names.List ) + ptr_name( Names.ptr_name )
+	return ptr_name( Names.ptr_name )
+}
+
+str capture( Capture: payload? )
+{
+	if match Capture [P: payload]
+		return word( P.id )
+	return ""
+}
+
+str ptr_capture( Capture: ptr_payload? )
+{
+	if match Capture [P: ptr_payload]
+		return ptr_name( P.ptr_name )
+	return ""
+}
+
+str ptr_index_capture( Capture: ptr_index_payload? )
+{
+	if match Capture [P: ptr_index_payload]
+		return ptr_name( P.ptr_name ) + word( P.Index )
+	return ""
+}
+
+# The text of a tree's nth child, counted from 0.
+str nth( Tree: any, N: int )
+{
+	I: int = 0
+	for Child: any in child( Tree ) {
+		if ( I == N )
+			return $Child
+		I = I + 1
+	}
+	return ""
+}
+
+#
+# Containers
+#
+
+void container_members( In: str, Members: container_members )
+{
+	for Doc: container_doc_comment in repeat( Members.Docs )
+		print( In, "container_doc ", $Doc, "\n" )
+
+	M: members = Members.members
+	if ( M.declarations )
+		declarations( In, M.declarations )
+	if ( M.fields )
+		fields( In, M.fields )
+	if ( M.more_declarations )
+		more_declarations( In, M.more_declarations )
+	if ( M.container_field )
+		container_field( In, M.container_field )
+}
+
+void declarations( In: str, D: declarations )
+{
+	if ( D.List ) {
+		declarations( In, D.List )
+		container_declaration( In, D.container_declaration )
+	}
+}
+
+void fields( In: str, F: fields )
+{
+	if ( F.declarations )
+		declarations( In, F.declarations )
+	else
+		fields( In, F.List )
+	container_field( In, F.container_field )
+}
+
+void more_declarations( In: str, D: more_declarations )
+{
+	if ( D.fields )
+		fields( In, D.fields )
+	else
+		more_declarations( In, D.List )
+	container_declaration( In, D.container_declaration )
+}
+
+# Takes a doc_comments, or an optional one.
+void docs( In: str, Docs: any )
+{
+	for Doc: doc_comment in Docs
+		print( In, "doc ", $Doc, "\n" )
+}
+
+void container_declaration( In: str, D: container_declaration )
+{
+	if ( D.doc_comments )
+		docs( In, D.doc_comments )
+	if ( D.test_decl ) {
+		print( In, "test", word( D.test_decl.Name ), "\n" )
+		block( In + "  ", "", D.test_decl.block )
+	}
+	elsif ( D.comptime_decl ) {
+		print( In, "comptime\n" )
+		block( In + "  ", "", D.comptime_decl.block )
+	}
+	else
+		pub_decl( In, D.pub_decl )
+}
+
+void pub_decl( In: str, P: pub_decl )
+{
+	Words: str = ""
+	if match P [`pub decl]
+		Words = " pub"
+
+	# Any word in front, such as export, is the first child.
+	D: decl = P.decl
+	if ( D.Library )
+		Words = Words + " extern" + word( D.Library )
+	elsif ( nth( D, 1 ) != "" )
+		Words = Words + " " + nth( D, 0 )
+
+	if ( D.global_var_decl ) {
+		V: global_var_decl = D.global_var_decl
+		var_decl_proto( In, Words + word( V.ThreadLocal ), V.var_decl_proto, V.expr )
+	}
+	elsif ( D.fn_decl ) {
+		fn_proto( In, Words, D.fn_decl.fn_proto )
+		if ( D.fn_decl.block )
+			block( In + "  ", "", D.fn_decl.block )
+	}
+	else
+		fn_proto( In, Words, D.fn_proto )
+}
+
+void container_field( In: str, C: container_field )
+{
+	if ( C.doc_comments )
+		docs( In, C.doc_comments )
+	F: field = C.field
+	Words: str = ""
+	if ( nth( F, 0 ) == "comptime" )
+		Words = " comptime"
+	print( In, "field", Words, word( F.Name ), "\n" )
+	print( In, "  type\n" )
+	type_expr( In + "    ", F.type_expr )
+	byte_align( In + "  ", F.Align )
+	if match F.Value [Value: field_value]
+		part( In + "  ", "value", Value.expr )
+}
+
+#
+# Functions and variables
+#
+
+# A line for what an expression is to the one it's in, then the expression.
+void part( In: str, Role: str, E: expr )
+{
+	print( In, Role, "\n" )
+	expr( In + "  ", E )
+}
+
+void byte_align( In: str, Align: byte_align? )
+{
+	if match Align [Given: byte_align]
+		part( In, "align", Given.expr )
+}
+
+void addr_space( In: str, AddrSpace: addr_space? )
+{
+	if match AddrSpace [Given: addr_space]
+		part( In, "addrspace", Given.expr )
+}
+
+void link_section( In: str, LinkSection: link_section? )
+{
+	if match LinkSection [Given: link_section]
+		part( In, "linksection", Given.expr )
+}
+
+void fn_proto( In: str, Words: str, F: fn_proto )
+{
+	Sub: str = In + "  "
+	print( In, "fn", word( F.Name ), Words, "\n" )
+	L: param_decl_list = F.param_decl_list
+	if ( L.params )
+		params( Sub, L.params )
+	for Child: any in child( L ) {
+		if ( $Child == "..." )
+			print( Sub, "param ...\n" )
+	}
+	byte_align( Sub, F.Align )
+	addr_space( Sub, F.AddrSpace )
+	link_section( Sub, F.LinkSection )
+	if match F.CallConv [CallConv: call_conv]
+		part( Sub, "callconv", CallConv.expr )
+	print( Sub, "return", word( F.Inferred ), "\n" )
+	type_expr( Sub + "  ", F.type_expr )
+}
+
+void params( In: str, P: params )
+{
+	if ( P.List )
+		params( In, P.List )
+
+	D: param_decl = P.param_decl
+	docs( In, D.Docs )
+	print( In, "param" )
+	switch D
+	case Comptime
+		print( " comptime" )
+	case ComptimeNamed
+		print( " comptime" )
+	case Noalias
+		print( " noalias" )
+	case NoaliasNamed
+		print( " noalias" )
+	print( word( D.Name ) )
+	if ( D.param_type.type_expr ) {
+		print( "\n" )
+		type_expr( In + "  ", D.param_type.type_expr )
+	}
+	else
+		print( " anytype\n" )
+}
+
+# Value is nil when there isn't one.
+void var_decl_proto( In: str, Words: str, V: var_decl_proto, Value: expr )
+{
+	Sub: str = In + "  "
+	print( In, $V.var_kind, word( V.Name ), Words, "\n" )
+	if match V.Type [Type: var_type] {
+		print( Sub, "type\n" )
+		type_expr( Sub + "  ", Type.type_expr )
+	}
+	byte_align( Sub, V.Align )
+	addr_space( Sub, V.AddrSpace )
+	link_section( Sub, V.LinkSection )
+	if ( Value )
+		part( Sub, "value", Value )
+}
+
+#
+# Statements
+#
+
+void block( In: str, Label: str, B: block )
+{
+	print( In, "block", Label, "\n" )
+	block_statements( In + "  ", B.block_statements )
+}
+
+void block_statements( In: str, B: block_statements )
+{
+	if ( B.List ) {
+		block_statements( In, B.List )
+		block_statement( In, B.block_statement )
+	}
+}
+
+void block_statement( In: str, B: block_statement )
+{
+	switch B
+	case Defer {
+		print( In, "defer\n" )
+		block_expr_statement( In + "  ", B.block_expr_statement )
+	}
+	case Errdefer {
+		print( In, "errdefer", capture( B.Capture ), "\n" )
+		block_expr_statement( In + "  ", B.block_expr_statement )
+	}
+	case Comptime
+		var_statement( In, " comptime", B.var_statement )
+	default {
+		if ( B.var_statement )
+			var_statement( In, "", B.var_statement )
+		else
+			statement( In, B.statement )
+	}
+}
+
+void statement( In: str, S: statement )
+{
+	Sub: str = In + "  "
+	switch S
+	case If
+		if_statement( In, S.if_statement )
+	case Loop {
+		L: labeled_loop_statement = S.labeled_loop_statement
+		loop_statement( In, label( L.block_label ), L.loop_statement )
+	}
+	case Block
+		block_expr( In, S.block_expr )
+	case Switch
+		switch_expr( In, S.switch_expr )
+	case Nosuspend {
+		print( In, "nosuspend\n" )
+		block_expr_statement( Sub, S.block_expr_statement )
+	}
+	case Suspend {
+		print( In, "suspend\n" )
+		block_expr_statement( Sub, S.block_expr_statement )
+	}
+	case ComptimeBlock {
+		print( In, "comptime\n" )
+		block_expr( Sub, S.block_expr )
+	}
+	case Comptime {
+		# The compiler has no node for the comptime of a destructuring.
+		if ( S.assign_expr.expr_targets )
+			assign_expr( In, " comptime", S.assign_expr )
+		else {
+			print( In, "comptime\n" )
+			assign_expr( Sub, "", S.assign_expr )
+		}
+	}
+	case Assign
+		assign_expr( In, "", S.assign_expr )
+}
+
+void block_expr_statement( In: str, B: block_expr_statement )
+{
+	if ( B.block_expr )
+		block_expr( In, B.block_expr )
+	else
+		assign_expr( In, "", B.assign_expr )
+}
+
+void block_expr( In: str, B: block_expr )
+{
+	block( In, label( B.block_label ), B.block )
+}
+
+# The body of a statement is one of the two, and the other is nil.
+void body( In: str, B: block_expr, E: body_expr )
+{
+	if ( B )
+		block_expr( In, B )
+	else
+		assign_expr( In, "", E.assign_expr )
+}
+
+void if_statement( In: str, I: if_statement )
+{
+	Sub: str = In + "  "
+	print( In, "if\n" )
+	expr( Sub, I.Cond )
+	print( Sub, "then", ptr_capture( I.Capture ), "\n" )
+	body( Sub + "  ", I.block_expr, I.body_expr )
+	if ( I.Else ) {
+		print( Sub, "else", capture( I.ErrorCapture ), "\n" )
+		statement( Sub + "  ", I.Else )
+	}
+}
+
+void loop_statement( In: str, Label: str, L: loop_statement )
+{
+	Words: str = Label
+	if ( nth( L, 0 ) == "inline" )
+		Words = " inline" + Label
+
+	Sub: str = In + "  "
+	if ( L.for_statement ) {
+		F: for_statement = L.for_statement
+		for_head( In, Words, F.for_args, F.ptr_list_payload )
+		body( Sub + "  ", F.block_expr, F.body_expr )
+		if ( F.Else ) {
+			print( Sub, "else\n" )
+			statement( Sub + "  ", F.Else )
+		}
+	}
+	else {
+		W: while_statement = L.while_statement
+		while_head( In, Words, W.Cond, W.Continue, W.Capture )
+		body( Sub + "  ", W.block_expr, W.body_expr )
+		if ( W.Else ) {
+			print( Sub, "else", capture( W.ErrorCapture ), "\n" )
+			statement( Sub + "  ", W.Else )
+		}
+	}
+}
+
+# What every kind of for loop has before its body.
+void for_head( In: str, Words: str, Args: for_args, Names: ptr_list_payload )
+{
+	print( In, "for", Words, "\n" )
+	for_arg_list( In + "  ", Args.for_arg_list )
+	print( In, "  body", ptr_names( Names.ptr_names ), "\n" )
+}
+
+void for_arg_list( In: str, L: for_arg_list )
+{
+	if ( L.List )
+		for_arg_list( In, L.List )
+
+	A: for_arg = L.for_arg
+	if ( A.Start ) {
+		print( In, "..\n" )
+		expr( In + "  ", A.Start )
+		if ( A.End )
+			expr( In + "  ", A.End )
+	}
+	else
+		expr( In, A.expr )
+}
+
+# What every kind of while loop has before its body.
+void while_head( In: str, Words: str, Cond: expr, Continue: while_continue?,
+		Capture: ptr_payload? )
+{
+	print( In, "while", Words, "\n" )
+	expr( In + "  ", Cond )
+	if match Continue [C: while_continue] {
+		print( In, "  continue\n" )
+		assign_expr( In + "    ", "", C.assign_expr )
+	}
+	print( In, "  body", ptr_capture( Capture ), "\n" )
+}
+
+void var_statement( In: str, Words: str, V: var_statement )
+{
+	if ( V.var_targets ) {
+		print( In, "destructure", Words, "\n" )
+		var_targets( In + "  ", V.var_targets )
+		part( In + "  ", "value", V.expr )
+	}
+	else
+		var_decl_proto( In, Words, V.var_decl_proto, V.expr )
+}
+
+void var_targets( In: str, V: var_targets )
+{
+	NoValue: expr
+	if ( V.List )
+		var_targets( In, V.List )
+	if ( V.expr_targets )
+		expr_targets( In, V.expr_targets )
+	if ( V.First )
+		expr( In, V.First )
+	if ( V.var_decl_proto )
+		var_decl_proto( In, "", V.var_decl_proto, NoValue )
+	if ( V.var_target ) {
+		if ( V.var_target.expr )
+			expr( In, V.var_target.expr )
+		else
+			var_decl_proto( In, "", V.var_target.var_decl_proto, NoValue )
+	}
+}
+
+void expr_targets( In: str, T: expr_targets )
+{
+	if ( T.List )
+		expr_targets( In, T.List )
+	for E: expr in child( T )
+		expr( In, E )
+}
+
+void assign_expr( In: str, Words: str, A: assign_expr )
+{
+	switch A
+	case Assign
+		assign( In, A.assign_op, A.Left, A.Right )
+	case Destructure {
+		print( In, "destructure", Words, "\n" )
+		expr_targets( In + "  ", A.expr_targets )
+		part( In + "  ", "value", A.Right )
+	}
+	case Expr
+		expr( In, A.expr )
+}
+
+void assign( In: str, Op: assign_op, Left: expr, Right: expr )
+{
+	print( In, $Op, "\n" )
+	expr( In + "  ", Left )
+	expr( In + "  ", Right )
+}
+
+#
+# Expressions
+#
+
+void expr( In: str, E: expr )
+{
+	if ( E.prefix_expr )
+		prefix_expr( In, E.prefix_expr )
+	else {
+		print( In, nth( E, 1 ) )
+		if ( E.Capture )
+			print( capture( E.Capture ) )
+		print( "\n" )
+		expr( In + "  ", E.Left )
+		expr( In + "  ", E.Right )
+	}
+}
+
+void prefix_expr( In: str, P: prefix_expr )
+{
+	if ( P.primary_expr )
+		primary_expr( In, P.primary_expr )
+	else {
+		print( In, "prefix ", nth( P, 0 ), "\n" )
+		for Operand: prefix_expr in child( P )
+			prefix_expr( In + "  ", Operand )
+	}
+}
+
+void primary_expr( In: str, P: primary_expr )
+{
+	Sub: str = In + "  "
+	switch P
+	case Asm
+		asm_expr( In, P.asm_expr )
+	case If
+		if_expr( In, P.if_expr )
+	case Loop {
+		L: labeled_loop_expr = P.labeled_loop_expr
+		loop_expr( In, label( L.block_label ), L.loop_expr )
+	}
+	case Block
+		block( In, "", P.block )
+	case Init {
+		print( In, "init\n", Sub, "type\n" )
+		plain_type( Sub + "  ", P.plain_type )
+		init_list( Sub, P.init_list )
+	}
+	case Type
+		plain_type( In, P.plain_type )
+	default {
+		# A keyword, and what may follow it.
+		print( In, nth( P, 0 ) )
+		if ( P.Label ) {
+			if match P.Label [L: break_label]
+				print( " :", $L.id )
+		}
+		print( "\n" )
+		if ( P.expr )
+			expr( Sub, P.expr )
+	}
+}
+
+void if_expr( In: str, I: if_expr )
+{
+	Sub: str = In + "  "
+	print( In, "if\n" )
+	expr( Sub, I.Cond )
+	part( Sub, "then" + ptr_capture( I.Capture ), I.Then )
+	if ( I.Else )
+		part( Sub, "else" + capture( I.ErrorCapture ), I.Else )
+}
+
+void loop_expr( In: str, Label: str, L: loop_expr )
+{
+	Words: str = Label
+	if ( nth( L, 0 ) == "inline" )
+		Words = " inline" + Label
+
+	Sub: str = In + "  "
+	if ( L.for_expr ) {
+		F: for_expr = L.for_expr
+		for_head( In, Words, F.for_args, F.ptr_list_payload )
+		expr( Sub + "  ", F.Body )
+		if ( F.Else )
+			part( Sub, "else", F.Else )
+	}
+	else {
+		W: while_expr = L.while_expr
+		while_head( In, Words, W.Cond, W.Continue, W.Capture )
+		expr( Sub + "  ", W.Body )
+		if ( W.Else )
+			part( Sub, "else" + capture( W.ErrorCapture ), W.Else )
+	}
+}
+
+void switch_expr( In: str, S: switch_expr )
+{
+	print( In, "switch", label( S.block_label ), "\n" )
+	expr( In + "  ", S.expr )
+	if match S.Prongs [Prongs: switch_prongs]
+		switch_prong_list( In + "  ", Prongs.switch_prong_list )
+}
+
+void switch_prong_list( In: str, L: switch_prong_list )
+{
+	if ( L.List )
+		switch_prong_list( In, L.List )
+
+	Sub: str = In + "  "
+	P: switch_prong = L.switch_prong
+	print( In, "case" )
+	if ( nth( P, 0 ) == "inline" )
+		print( " inline" )
+	if ( P.switch_case.switch_items ) {
+		print( "\n" )
+		switch_items( Sub, P.switch_case.switch_items )
+	}
+	else
+		print( " else\n" )
+
+	print( Sub, "then", ptr_index_capture( P.Capture ), "\n" )
+	A: single_assign_expr = P.single_assign_expr
+	if ( A.assign_op )
+		assign( Sub + "  ", A.assign_op, A.Left, A.Right )
+	else
+		expr( Sub + "  ", A.expr )
+}
+
+void switch_items( In: str, L: switch_items )
+{
+	if ( L.List )
+		switch_items( In, L.List )
+
+	I: switch_item = L.switch_item
+	if ( I.Start ) {
+		print( In, "...\n" )
+		expr( In + "  ", I.Start )
+		expr( In + "  ", I.End )
+	}
+	else
+		expr( In, I.expr )
+}
+
+void init_list( In: str, I: init_list )
+{
+	switch I
+	case Fields
+		field_inits( In, I.field_inits )
+	case Elements
+		expr_list( In, I.expr_list )
+}
+
+void field_inits( In: str, L: field_inits )
+{
+	if ( L.List )
+		field_inits( In, L.List )
+	print( In, "set", word( L.field_init.Name ), "\n" )
+	expr( In + "  ", L.field_init.expr )
+}
+
+void expr_list( In: str, L: expr_list )
+{
+	if ( L.List )
+		expr_list( In, L.List )
+	expr( In, L.expr )
+}
+
+void arguments( In: str, A: arguments )
+{
+	if ( A.expr_list )
+		expr_list( In, A.expr_list )
+}
+
+#
+# Assembly
+#
+
+void asm_expr( In: str, A: asm_expr )
+{
+	Sub: str = In + "  "
+	print( In, "asm", word( A.Volatile ), "\n" )
+	expr( Sub, A.expr )
+
+	if match A.Outputs [Outputs: asm_output] {
+		if match Outputs.Items [Items: asm_output_items]
+			asm_output_list( Sub, Items.asm_output_list )
+		if match Outputs.Inputs [Inputs: asm_input]
+			asm_input( Sub, Inputs )
+	}
+}
+
+void asm_input( In: str, Inputs: asm_input )
+{
+	if match Inputs.Items [Items: asm_input_items]
+		asm_input_list( In, Items.asm_input_list )
+	if match Inputs.Clobbers [Clobbers: asm_clobbers]
+		part( In, "clobbers", Clobbers.expr )
+}
+
+void asm_output_list( In: str, L: asm_output_list )
+{
+	if ( L.List )
+		asm_output_list( In, L.List )
+
+	O: asm_output_item = L.asm_output_item
+	print( In, "output", word( O.Name ), word( O.string ), word( O.Variable ), "\n" )
+	if ( O.type_expr )
+		type_expr( In + "  ", O.type_expr )
+}
+
+void asm_input_list( In: str, L: asm_input_list )
+{
+	if ( L.List )
+		asm_input_list( In, L.List )
+
+	I: asm_input_item = L.asm_input_item
+	print( In, "input", word( I.Name ), word( I.string ), "\n" )
+	expr( In + "  ", I.expr )
+}
+
+#
+# Types
+#
+
+void type_expr( In: str, T: type_expr )
+{
+	switch T
+	case Plain
+		plain_type( In, T.plain_type )
+	case If
+		if_type( In, T.if_type )
+	case Loop {
+		L: labeled_loop_type = T.labeled_loop_type
+		loop_type( In, label( L.block_label ), L.loop_type )
+	}
+	case Comptime {
+		print( In, "comptime\n" )
+		for Type: type_expr in child( T )
+			type_expr( In + "  ", Type )
+	}
+}
+
+void if_type( In: str, I: if_type )
+{
+	Sub: str = In + "  "
+	print( In, "if\n" )
+	expr( Sub, I.Cond )
+	print( Sub, "then", ptr_capture( I.Capture ), "\n" )
+	type_expr( Sub + "  ", I.Then )
+	if ( I.Else ) {
+		print( Sub, "else", capture( I.ErrorCapture ), "\n" )
+		type_expr( Sub + "  ", I.Else )
+	}
+}
+
+void loop_type( In: str, Label: str, L: loop_type )
+{
+	Words: str = Label
+	if ( nth( L, 0 ) == "inline" )
+		Words = " inline" + Label
+
+	Sub: str = In + "  "
+	if ( L.for_type ) {
+		F: for_type = L.for_type
+		for_head( In, Words, F.for_args, F.ptr_list_payload )
+		type_expr( Sub + "  ", F.Body )
+		if ( F.Else ) {
+			print( Sub, "else\n" )
+			type_expr( Sub + "  ", F.Else )
+		}
+	}
+	else {
+		W: while_type = L.while_type
+		while_head( In, Words, W.Cond, W.Continue, W.Capture )
+		type_expr( Sub + "  ", W.Body )
+		if ( W.Else ) {
+			print( Sub, "else", capture( W.ErrorCapture ), "\n" )
+			type_expr( Sub + "  ", W.Else )
+		}
+	}
+}
+
+void plain_type( In: str, T: plain_type )
+{
+	Sub: str = In + "  "
+	switch T
+	case ErrorUnion {
+		print( In, "!\n" )
+		suffix_expr( Sub, T.suffix_expr )
+		type_expr( Sub, T.type_expr )
+	}
+	case Suffix
+		suffix_expr( In, T.suffix_expr )
+	case Function
+		fn_proto( In, "", T.fn_proto )
+	case Optional {
+		print( In, "optional\n" )
+		type_expr( Sub, T.type_expr )
+	}
+	case Pointer
+		pointer( In, "one", T )
+	case PointerPointer {
+		print( In, "pointer one\n" )
+		pointer( Sub, "one", T )
+	}
+	case ManyPointer
+		pointer( In, "many", T )
+	case ManyPointerSentinel
+		pointer( In, "many", T )
+	case CPointer
+		pointer( In, "c", T )
+	case Slice
+		pointer( In, "slice", T )
+	case SliceSentinel
+		pointer( In, "slice", T )
+	case Anyframe {
+		print( In, "anyframe\n" )
+		type_expr( Sub, T.type_expr )
+	}
+	default {
+		print( In, "array\n" )
+		expr( Sub, T.Length )
+		if ( T.Sentinel )
+			part( Sub, "sentinel", T.Sentinel )
+		type_expr( Sub, T.type_expr )
+	}
+}
+
+# The qualifiers of a pointer can be in any order. The outline has one order.
+void pointer( In: str, Size: str, T: plain_type )
+{
+	AllowZero: str = ""
+	Const: str = ""
+	Volatile: str = ""
+	for M: ptr_modifier in repeat( T.Modifiers ) {
+		switch M
+		case AllowZero
+			AllowZero = " allowzero"
+		case Const
+			Const = " const"
+		case Volatile
+			Volatile = " volatile"
+	}
+
+	Sub: str = In + "  "
+	print( In, "pointer ", Size, AllowZero, Const, Volatile, "\n" )
+	if ( T.Sentinel )
+		part( Sub, "sentinel", T.Sentinel )
+	for M: ptr_modifier in repeat( T.Modifiers ) {
+		if ( M.expr )
+			part( Sub, "align", M.expr )
+		if ( M.Start ) {
+			part( Sub, "start", M.Start )
+			part( Sub, "end", M.End )
+		}
+	}
+	for M: ptr_modifier in repeat( T.Modifiers ) {
+		if ( M.addr_space )
+			part( Sub, "addrspace", M.addr_space.expr )
+	}
+	type_expr( Sub, T.type_expr )
+}
+
+void suffix_expr( In: str, S: suffix_expr )
+{
+	Sub: str = In + "  "
+	switch S
+	case Primary
+		primary_type( In, S.primary_type )
+	case Field
+		print( In, "access", word( S.id ), "\n" )
+	case Deref
+		print( In, "deref\n" )
+	case Unwrap
+		print( In, "unwrap\n" )
+	case Call
+		print( In, "call\n" )
+	case Index
+		print( In, "index\n" )
+	case Slice
+		print( In, "slice\n" )
+
+	if ( S.Of )
+		suffix_expr( Sub, S.Of )
+	if ( S.arguments )
+		arguments( Sub, S.arguments )
+	if ( S.expr )
+		expr( Sub, S.expr )
+	if ( S.Start ) {
+		expr( Sub, S.Start )
+		if match S.End [End: expr]
+			part( Sub, "end", End )
+		if match S.Sentinel [Sentinel: slice_sentinel]
+			part( Sub, "sentinel", Sentinel.expr )
+	}
+}
+
+void primary_type( In: str, P: primary_type )
+{
+	Sub: str = In + "  "
+	switch P
+	case Block
+		block( In, label( P.block_label ), P.block )
+	case Switch
+		switch_expr( In, P.switch_expr )
+	case Id
+		print( In, "id ", $P, "\n" )
+	case Builtin {
+		print( In, $P.builtin, "\n" )
+		arguments( Sub, P.arguments )
+	}
+	case Integer
+		print( In, "number ", $P, "\n" )
+	case Float
+		print( In, "number ", $P, "\n" )
+	case Char
+		print( In, "char ", $P, "\n" )
+	case String
+		print( In, "string ", $P, "\n" )
+	case MultilineString {
+		print( In, "multiline\n" )
+		for Line: line_string in P
+			print( Sub, "line ", $Line, "\n" )
+	}
+	case EnumLiteral
+		print( In, "literal ", $P.id, "\n" )
+	case Init {
+		print( In, "init\n" )
+		init_list( Sub, P.init_list )
+	}
+	case Group {
+		print( In, "group\n" )
+		expr( Sub, P.expr )
+	}
+	case Error
+		print( In, "error ", $P.id, "\n" )
+	case ErrorSet {
+		print( In, "error_set\n" )
+		for Name: error_name in P {
+			docs( Sub, Name.Docs )
+			print( Sub, "name ", $Name.id, "\n" )
+		}
+	}
+	case Container
+		container_type( In, P.container_type )
+	default
+		print( In, $P, "\n" )
+}
+
+void container_type( In: str, C: container_type )
+{
+	K: container_kind = C.container_kind
+	Words: str = ""
+	if ( C.Layout )
+		Words = word( C.Layout )
+
+	switch K
+	case UnionEnum
+		Words = Words + " enum"
+	case UnionEnumTagged
+		Words = Words + " enum"
+	print( In, nth( K, 0 ), Words, "\n" )
+	if ( K.expr )
+		part( In + "  ", "tag", K.expr )
+	container_members( In + "  ", C.container_members )
+}

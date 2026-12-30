@@ -1,0 +1,723 @@
+const levels
+  value
+    or
+      id a
+      and
+        id b
+        ==
+          id c
+          &
+            id d
+            <<
+              id e
+              +
+                id f
+                *
+                  id g
+                  prefix !
+                    id h
+const levels_back
+  value
+    or
+      and
+        ==
+          &
+            <<
+              +
+                *
+                  prefix !
+                    id a
+                  id b
+                id c
+              id d
+            id e
+          id f
+        id g
+      id h
+const comparisons
+  value
+    init
+      ==
+        id a
+        id b
+      !=
+        id a
+        id b
+      <
+        id a
+        id b
+      >
+        id a
+        id b
+      <=
+        id a
+        id b
+      >=
+        id a
+        id b
+const bitwise
+  value
+    catch
+      orelse
+        |
+          ^
+            &
+              id a
+              id b
+            id c
+          id d
+        id e
+      id f
+const shifts
+  value
+    <<|
+      >>
+        <<
+          id a
+          id b
+        id c
+      id d
+const additive
+  value
+    -|
+      +|
+        -%
+          +%
+            ++
+              -
+                +
+                  id a
+                  id b
+                id c
+              id d
+            id e
+          id f
+        id g
+      id h
+const multiplicative
+  value
+    ||
+      *|
+        *%
+          **
+            %
+              /
+                *
+                  id a
+                  id b
+                id c
+              id d
+            id e
+          id f
+        id g
+      id h
+const group
+  value
+    *
+      group
+        +
+          id a
+          id b
+      group
+        -
+          id c
+          group
+            id d
+const left
+  value
+    -
+      -
+        id a
+        id b
+      id c
+const mixed
+  value
+    -
+      +
+        id a
+        *
+          id b
+          id c
+      /
+        id d
+        id e
+const ors
+  value
+    or
+      or
+        id a
+        id b
+      and
+        and
+          id c
+          id d
+        id e
+const prefixes
+  value
+    init
+      prefix !
+        id a
+      prefix -
+        id a
+      prefix ~
+        id a
+      prefix -%
+        id a
+      prefix &
+        id a
+      prefix try
+        id a
+      prefix -
+        prefix -
+          id a
+      prefix !
+        prefix !
+          id a
+      prefix -
+        prefix ~
+          id a
+      prefix &
+        prefix &
+          id a
+const prefix_first
+  value
+    +
+      prefix -
+        id a
+      *
+        prefix -
+          id b
+        prefix -
+          access d
+            id c
+const try_first
+  value
+    +
+      prefix try
+        id a
+      prefix try
+        call
+          access c
+            id b
+const address
+  value
+    prefix &
+      index
+        access b
+          id a
+        id c
+const catches
+  value
+    catch
+      catch err
+        id a
+        call
+          id b
+          id err
+      id c
+const catch_return
+  value
+    catch
+      id a
+      return
+        +
+          id b
+          id c
+const orelses
+  value
+    orelse
+      orelse
+        id a
+        id b
+      return
+const caught
+  value
+    catch err
+      call
+        id a
+      if
+        ==
+          id err
+          error A
+        then
+          id b
+        else
+          id c
+const suffixes
+  value
+    access i
+      call
+        index
+          call
+            access d
+              unwrap
+                deref
+                  access c
+                    access b
+                      id a
+            id e
+          id f
+        id g
+        id h
+const spaced
+  value
+    unwrap
+      id a
+const calls
+  value
+    call
+      call
+        call
+          id a
+        id b
+      id c
+      id d
+const index
+  value
+    index
+      index
+        id a
+        id b
+      +
+        id c
+        id d
+const slices
+  value
+    init
+      slice
+        id a
+        id b
+      slice
+        id a
+        id b
+        end
+          id c
+      slice
+        id a
+        id b
+        sentinel
+          number 0
+      slice
+        id a
+        id b
+        end
+          id c
+        sentinel
+          number 0
+      slice
+        slice
+          id a
+          number 1
+        number 0
+        end
+          number 2
+const builtins
+  value
+    init
+      @This
+      @as
+        id u8
+        number 1
+      @min
+        id a
+        id b
+        id c
+const deref
+  value
+    +
+      deref
+        access b
+          deref
+            id a
+      deref
+        id c
+const inits
+  value
+    init
+      init
+      init
+        type
+          id T
+      init
+        number 1
+        number 2
+        number 3
+      init
+        number 1
+      init
+        set a
+          number 1
+        set b
+          number 2
+      init
+        set a
+          init
+            set b
+              number 1
+      init
+        type
+          id T
+        number 1
+        number 2
+      init
+        type
+          id T
+        set a
+          number 1
+      init
+        type
+          call
+            access b
+              id a
+            id c
+        set d
+          id e
+      init
+        type
+          array
+            number 3
+            id u8
+        number 1
+        number 2
+        number 3
+      **
+        init
+          type
+            array
+              id _
+              id u8
+          number 1
+        number 3
+      init
+        type
+          array
+            id _
+            sentinel
+              number 0
+            id u8
+      init
+        type
+          pointer slice const
+            id u8
+      init
+        type
+          struct
+            field x
+              type
+                id u8
+        set x
+          number 1
+      init
+        type
+          pointer one const
+            id T
+      prefix &
+        init
+          type
+            array
+              id _
+              id u8
+          id a
+          id b
+const init_suffix
+  value
+    access a
+      group
+        init
+          type
+            id T
+const init_field
+  value
+    init
+      set a
+        id b
+      set @"c d"
+        id e
+const ifs
+  value
+    if
+      id a
+      then
+        id b
+      else
+        id c
+const if_none
+  value
+    call
+      id f
+      if
+        id a
+        then
+          id b
+const if_nested
+  value
+    if
+      id a
+      then
+        if
+          id b
+          then
+            id c
+          else
+            id d
+      else
+        id e
+const if_last
+  value
+    if
+      id a
+      then
+        id b
+      else
+        +
+          id c
+          id d
+const if_chain
+  value
+    if
+      id a
+      then
+        id b
+      else
+        if
+          id c
+          then
+            id d
+          else
+            id e
+const if_capture
+  value
+    if
+      id a
+      then b
+        id b
+      else err
+        id err
+const if_blocks
+  value
+    if
+      id a
+      then
+        block
+          call
+            id b
+      else
+        block
+          call
+            id c
+const if_second
+  value
+    +
+      id a
+      if
+        id b
+        then
+          id c
+        else
+          +
+            id d
+            id e
+const labeled
+  value
+    block blk:
+      break :blk
+        number 1
+const plain
+  value
+    block
+const jumps
+  value
+    block
+      =
+        id _
+        orelse
+          id a
+          break
+      =
+        id _
+        orelse
+          id a
+          break :b
+      =
+        id _
+        orelse
+          id a
+          break :b
+            +
+              id c
+              id d
+      =
+        id _
+        orelse
+          id a
+          break
+            id c
+      =
+        id _
+        orelse
+          id a
+          continue
+      =
+        id _
+        orelse
+          id a
+          continue :b
+      =
+        id _
+        orelse
+          id a
+          return
+            +
+              id c
+              id d
+      =
+        id _
+        comptime
+          +
+            id a
+            id b
+      =
+        id _
+        nosuspend
+          +
+            id a
+            id b
+      =
+        id _
+        resume
+          id a
+const for_else
+  value
+    for
+      id a
+      body x
+        block
+          if
+            id x
+            then
+              break
+                id x
+      else
+        number 0
+const for_label
+  value
+    for outer:
+      id a
+      ..
+        number 0
+      body x i
+        id b
+      else
+        id c
+const for_inline
+  value
+    for inline
+      id a
+      body x
+        id x
+      else
+        id y
+const while_else
+  value
+    while
+      id a
+      continue
+        +=
+          id i
+          number 1
+      body x
+        id x
+      else err
+        +
+          id err
+          number 1
+const while_label
+  value
+    while inline outer:
+      id a
+      body
+        id b
+      else
+        id c
+const switched
+  value
+    +
+      switch
+        id a
+        case
+          number 1
+          number 2
+          then
+            id b
+        case
+          ...
+            number 3
+            number 4
+          then x
+            +
+              id x
+              number 1
+        case else
+          then
+            id c
+      number 1
+const switched_field
+  value
+    access c
+      switch
+        id a
+        case else
+          then
+            id b
+const switched_label
+  value
+    switch again:
+      id a
+      case else
+        then
+          continue :again
+            number 1
+const closest
+  value
+    init
+      init
+        type
+          access b
+            id a
+        set c
+          id d
+      prefix !
+        init
+          type
+            id a
+      ==
+        init
+          type
+            id a
+        init
+          type
+            id b
+const error_value
+  value
+    ==
+      error Foo
+      error @"b c"
+const unreachables
+  value
+    orelse
+      id a
+      unreachable
+const merged
+  value
+    ||
+      ||
+        error_set
+          name A
+        error_set
+          name B
+      id C
+const literal
+  value
+    ==
+      literal a
+      literal @"b c"

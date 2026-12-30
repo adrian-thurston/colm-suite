@@ -1,0 +1,94 @@
+define
+  plain
+<<
+line one
+	$(line) two  # not a comment
+>>
+    variable line
+define
+  recursive  =
+<<
+$(1): $(2)
+	$$(CC) -o $$@ $(call f,$$^)
+>>
+    variable 1
+    variable 2
+    call call: [f] [$$^]
+define
+  simple  :=
+<<
+>>
+define
+  append  +=
+<<
+x \
+endef
+>>
+define
+  indented
+<<
+  x
+>>
+define
+  modifier override
+  modified
+<<
+x
+>>
+define
+  modifier export
+  modifier override
+  twice
+<<
+
+>>
+comment [# Only a define at the start of a line nests, and not after a tab.]
+define
+  outer
+<<
+define inner
+x
+endef
+	define
+	endef
+defined
+endefs
+override define
+>>
+define
+  a name with blanks
+<<
+x
+>>
+define
+  $(computed)_name
+    variable computed
+<<
+>>
+comment [# A reference in the body can go on over many lines.]
+define
+  lines
+<<
+$(foreach x,$(1),
+  $(eval $(x) :=
+    $(x:.a=.b)))
+>>
+    call foreach: [x] [$(1)] [
+  $(eval $(x) :=
+    $(x:.a=.b))]
+    variable 1
+    call eval: [$(x) :=
+    $(x:.a=.b)]
+    variable x
+    substitute x: [.a] [.b]
+comment [# Anything can be in the body of a define that is never expanded.]
+define
+  unbalanced
+<<
+$(foo
+>>
+    not a template
+rule :
+  target [all]
+  recipe [$(plain)]
+    variable plain

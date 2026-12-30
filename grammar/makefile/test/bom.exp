@@ -1,0 +1,5 @@
+assignment
+  X = [1]
+rule :
+  target [all]
+  recipe [cmd]

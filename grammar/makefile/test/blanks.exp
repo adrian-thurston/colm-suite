@@ -1,0 +1,18 @@
+comment [# Lines with nothing but blanks on them. In a rule, a tab makes one a recipe line.]
+rule :
+  target [all]
+  recipe (@) [echo a]
+  recipe []
+  recipe (  ) []
+  recipe (@) []
+  recipe (@) [echo b]
+rule :
+  target [empty]
+  recipe []
+assignment
+  X = [1]
+assignment
+  Y = [2]
+rule :
+  target [last]
+  recipe []

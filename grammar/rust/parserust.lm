@@ -1,81 +1,55 @@
+#
+# Parse a Rust program and list what it defines.
+#
+
 include 'rust.lm'
 
-parse P: program [stdin]
-
-if P {
-	for FN: function in P {
-		print "function: [FN.id]
-
-		for CE: compound_expression in FN {
-			if match CE [assignment_expression compound_op compound_expression]
-				print "  compound expression: [CE]
-		}
-
-		for AE: assignment_expression in FN {
-			if match AE [range_expression `= assignment_expression]
-				print "  assignment expression: [AE]
-		}
-
-		for RE: range_expression in FN {
-			if !match RE [lazy_disjunction]
-				print "  range expression: [RE]
-		}
-
-		for LD: lazy_disjunction in FN {
-			if !match LD [lazy_conjunction]
-				print "  lazy disjunction: [LD]
-		}
-
-		for LC: lazy_conjunction in FN {
-			if !match LC [comparison]
-				print "  lazy conjunction: [LC]
-		}
-
-		for C: comparison in FN {
-			if !match C [bitwise_or]
-				print "  comparison: [C]
-		}
-
-		for P: pattern in FN {
-			print "  pattern: [P]
-		}
-
-		for MA: match_arm in FN {
-			print "  match_arm: [MA]
-		}
-
-		for CL: cons_list in FN {
-			print "  construct list: [^CL]
-		}
-
-		for M: mult in FN {
-			if !match M [as]
-				print "  mult: [^M]
-		}
-
-		for TP: tuple_pattern in FN {
-			print "  tuple pattern: [TP]
-		}
-
-		for TP: grouped_pattern in FN {
-			print "  grouped pattern: [TP]
-		}
-
-		for CP: closure_param in FN {
-			print "  closure param: [CP]
-		}
-	}
-
-	for M: method in P {
-		print "method: [M.id]
-	}
-
-	for MR: macro_rule in P {
-		print "  macro matcher: [MR.macro_matcher]
-	}
-}
-else {
-	send stderr "failed to parse input [error]
-	exit(1)
+parse P: program[ stdin ]
+if !P {
+	send stderr [ "failed to parse input: " error "\n" ]
+	exit( 1 )
 }
 
+for F: function in P {
+	print( 'fn ', $F.id )
+	for A: param in F.param_list
+		print( ' [', ^A, ']' )
+	print( '\n' )
+
+	for C: postfix in F {
+		if match C [Callee: postfix call_args]
+			print( '  call ', ^Callee, '\n' )
+		elsif match C [On: postfix "." Method: id turbofish? call_args]
+			print( '  method ', ^Method, ' of ', ^On, '\n' )
+	}
+	for M: macro_call in F
+		print( '  macro ', $M.expr_path, '\n' )
+	for C: closure_head in F
+		print( '  closure ', ^C, '\n' )
+}
+
+for D: declaration in P {
+	switch D
+	case [S: struct_item]
+		print( 'struct ', $S.id, '\n' )
+	case [U: union_item]
+		print( 'union ', $U.id, '\n' )
+	case [E: enum_item] {
+		print( 'enum ', $E.id, '\n' )
+		for V: variant in E
+			print( '  ', $V.id, '\n' )
+	}
+	case [T: trait_item]
+		print( 'trait ', $T.id, '\n' )
+	case [I: impl_item] {
+		print( 'impl ' )
+		if I.Trait
+			print( $I.Trait, ' for ' )
+		print( $I.Type, '\n' )
+	}
+	case [M: macro_definition] {
+		print( 'macro_rules ', $M.id, '\n' )
+		for R: macro_rule in M
+			print( '  ', ^R.Matcher, '\n' )
+	}
+}

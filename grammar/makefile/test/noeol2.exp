@@ -1,0 +1,4 @@
+ifdef X
+  assignment
+    X = [1]
+endif

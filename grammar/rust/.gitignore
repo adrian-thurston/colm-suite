@@ -2,3 +2,15 @@
 /rust
 /query.c
 /query
+/parserust
+/parserust.c
+/roundtrip
+/roundtrip.c
+/paren
+/paren.c
+/rename
+/rename.c
+/modernize
+/modernize.c
+/test/errors
+/test/errors.c

@@ -1,0 +1,176 @@
+command
+  name echo
+  arg plain-word
+  arg a.b/c:d,e%f
+  arg a#b
+  arg tab
+command
+  name echo
+  arg
+    single 'single $x "q" `c`'
+  arg
+    double "
+      text double 'q' \"e\" \$x \\
+  arg
+    ansi $'ansi \'q\' \n'
+  arg
+    double $"
+      text translated\s
+      variable $x
+command
+  name echo
+  arg
+    text a
+    single 'b'
+    double "
+      text c
+    text d
+    variable $e
+    double "
+      text f
+command
+  name echo
+  arg \#
+  arg \\s
+  arg \"
+  arg \'
+  arg a\ b
+  arg \$x
+command
+  name echo
+  arg one
+  arg two
+  arg th\\nree
+command
+  name echo
+  arg *
+  arg ?.c
+  arg
+    text [a-z]
+    text *
+  arg
+    text [!x]
+    text ?
+    text ?
+  arg
+    text a*b
+    text ?
+  arg {a,b}{1..3}
+  arg ~
+  arg ~user/x
+command
+  name echo
+  arg
+    glob @(
+      text a
+      text |
+      text b*
+    text c
+  arg
+    glob +(
+      text [
+      text 0-9
+      text ]
+  arg
+    text x
+    glob ?(
+      text .bak
+  arg
+    glob !(
+      text *.o
+      text |
+      double "
+        text a b
+  arg
+    glob *(
+      text a
+      text |
+      group
+        text b
+        text |
+        text c
+      variable $x
+command
+  name echo
+  arg if
+  arg then
+  arg {
+  arg }
+  arg !
+  arg [[
+  arg ]]
+  arg time
+  arg a=b
+  arg a[1]=2
+  arg =
+  arg ==
+  arg +
+command
+  name echo
+  arg
+    text $
+  arg
+    text $
+    text %
+  arg
+    text a
+    text $
+  arg
+    double "
+      text $
+  arg
+    double "
+      text a
+      text $
+  arg
+    single '$'
+command
+  name
+    double "
+      text quoted name
+  arg a
+command
+  name
+    variable $cmd
+  arg a
+command
+  name
+    text ./dir/
+    variable $x
+    text /run
+  arg -v
+  arg
+    text --flag=
+    variable $y
+  arg
+    text -o
+    double "
+      variable $z
+command
+  name
+    text if
+    double "
+      text x
+  arg a
+command
+  name
+    text if
+    variable $x
+command
+  name [
+  arg -f
+  arg
+    double "
+      variable $x
+  arg -a
+  arg a
+  arg =
+  arg b
+  arg ]
+command
+  name echo
+  arg é
+  arg ü
+  arg
+    double "
+      text 日本

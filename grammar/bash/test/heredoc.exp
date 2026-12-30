@@ -1,0 +1,223 @@
+command
+  name cat
+  redirect << END
+here-document
+  line
+    text a\s
+    variable $b
+    text \s
+    param c
+      default :-
+        text d
+    text \s
+    command substitution
+      command
+        name e
+        arg
+          double "
+            text f
+    text \s
+    backquotes
+      command
+        name g
+    text \s
+    arithmetic
+      +
+        name h
+        number 1
+    text \s
+    old arithmetic
+      number 1
+  line
+    text \t"not a quote" 'nor this' \$x\s
+    text $
+    text  \` \\\s
+    text $
+    text "a"
+  end END\n
+command
+  name cat
+  redirect << 'END'
+here-document
+  raw a $b $(\n
+  end END\n
+command
+  name cat
+  redirect << "A B"C
+here-document
+  raw a ${\n
+  end A BC\n
+command
+  name cat
+  redirect << \END
+here-document
+  raw $a\n
+  end END\n
+command
+  name cat
+  redirect <<- END
+here-document
+  line
+    text \ta
+  line
+    text \t\t
+    variable $b
+  end \tEND\n
+command
+  name cat
+  redirect << END
+here-document
+  line
+    text \tEND
+  line
+    text  END
+  end END\n
+command
+  name cat
+  redirect << A
+  redirect << 'B'
+  redirect > c
+command
+  name d
+here-document
+  line
+    text 1\s
+    variable $a
+  end A\n
+here-document
+  raw 2 $a\n
+  end B\n
+command
+  name cat
+  redirect << END
+|
+while
+  command
+    name read
+    arg a
+do
+  command
+    name b
+here-document
+  line
+    text x
+  end END\n
+if
+  command
+    name a
+    redirect << A
+  &&
+  command
+    name b
+    redirect << B
+then
+  here-document
+    line
+      text in a
+    end A\n
+  here-document
+    line
+      text in b
+    end B\n
+  command
+    name c
+    redirect << C
+  here-document
+    line
+      text in c
+    end C\n
+function f
+  group
+    command
+      name cat
+      redirect << END
+    here-document
+      line
+      line
+        variable $1
+      line
+      end END\n
+command
+  name cat
+  redirect << END
+here-document
+  line
+    command substitution
+      command
+        name cat
+        redirect << INNER
+      here-document
+        line
+          variable $a
+        end INNER\n
+  end END\n
+command
+  assign a =
+    command substitution
+      command
+        name b
+        redirect << END
+      here-document
+        line
+          text c
+        end END\n
+case
+  command substitution
+    command
+      name a
+      redirect << END
+    here-document
+      line
+        text b
+      end END\n
+  item
+    pattern c
+    command
+      name d
+      redirect << END
+    ;;
+    here-document
+      line
+        text e
+      end END\n
+command
+  name cat
+  redirect << END
+here-document
+  line
+    text a\\nEND
+  end END\n
+command
+  name cat
+  redirect << END
+  redirect 2 > /dev/null
+here-document
+  end END\n
+command
+  name cat
+  redirect 3 << END
+  redirect <<< a
+here-document
+  line
+    param b
+      default :-
+        quotes
+          text c
+    text \s
+    param b
+      default :-
+        quotes
+          text }
+  end END\n
+command
+  name cat
+  redirect << END
+here-document
+  line
+    text cut off by\s
+    command substitution
+      command
+        name the
+        arg end
+  line
+    text of the input

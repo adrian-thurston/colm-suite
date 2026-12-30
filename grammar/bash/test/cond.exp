@@ -1,0 +1,188 @@
+conditional
+  word a
+conditional
+  word
+    variable $a
+conditional
+  test -f
+    word a
+conditional
+  &&
+    test -n
+      word
+        double "
+          variable $a
+    test -z
+      word
+        param b
+conditional
+  test =
+    word a
+    word b
+conditional
+  ||
+    test ==
+      word
+        variable $a
+      word
+        text b
+        text *
+    test !=
+      word
+        double "
+          variable $a
+      word
+        text [cd]
+        text ?
+        double "
+          text e
+conditional
+  !
+    test -e
+      word a
+conditional
+  &&
+    !
+      ( )
+        ||
+          test =
+            word a
+            word b
+          test <
+            word c
+            word d
+    test >
+      word e
+      word f
+conditional
+  ||
+    &&
+      test -eq
+        word a
+        word 1
+      test -ne
+        word b
+        word 2
+    test -nt
+      word c
+      word d
+conditional
+  test =
+    word b
+    word -h
+||
+command
+  name a
+conditional
+  &&
+    test =
+      word a
+      word -h
+    !
+      word b
+conditional
+  test =~
+    word a
+    regex
+      text ^b+c
+      text $
+conditional
+  &&
+    test =~
+      word
+        variable $a
+      regex
+        text ^
+        group
+          text b
+          text |
+          text c d
+        text *[[:space:]]
+        variable $e
+        double "
+          text f g
+        text \ h
+        text $
+    word i
+conditional
+  ( )
+    test =~
+      word a
+      regex
+        text b
+conditional
+  test =~
+    word a
+    regex
+      variable $b
+&&
+command
+  name c
+conditional
+  ||
+    test =~
+      word a
+      regex
+        group
+          group
+            text b
+          text |
+          group
+            text c
+    word d
+conditional
+  test ==
+    word a
+    word
+      glob @(
+        text b
+        text |
+        text c
+conditional
+  &&
+    &&
+      word a
+      test -f
+        word b
+    !
+      ( )
+        test =
+          word c
+          word d
+conditional
+  test =
+    word a
+    word b
+conditional
+  test -v
+    word a[1]
+  redirect > b
+if
+  conditional
+    word a
+then
+  command
+    name b
+conditional
+  word
+    text -x
+    variable $a
+conditional
+  &&
+    &&
+      test -t
+        word 1
+      test -o
+        word a
+    test -ef
+      word
+        variable $a
+        variable $b
+      word
+        text c
+        double "
+          text d
+conditional
+  test =
+    word a
+    word =

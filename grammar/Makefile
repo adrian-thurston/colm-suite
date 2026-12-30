@@ -1,4 +1,4 @@
-SUBDIRS = rust pcre dns c++ python go makefile
+SUBDIRS = rust pcre dns c++ python go make bash
 
 all: rust pcre dns
 	for d in $(SUBDIRS); do ( cd $$d && $(MAKE) ); done

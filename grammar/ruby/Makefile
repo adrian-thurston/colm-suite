@@ -9,13 +9,13 @@ testruby: testruby.lm ruby.lm $(COLM)
 	$(COLM) -o $@ $<
 
 # The cases, each with the result it had before, and a program that has to
-# print as it was. A difference shows what changed. A run that loses memory
-# fails too.
+# print as it was. A difference shows what changed. A program that loses memory
+# says so on stderr and still exits with 0, so that goes in the output too.
 check: parseruby testruby
 	mkdir -p working
-	COLM_LEAK_CHECK=1 ./testruby < test/cases.txt > working/cases.txt
+	COLM_LEAK_CHECK=1 ./testruby < test/cases.txt > working/cases.txt 2>&1
 	diff -u test/cases.txt working/cases.txt
-	COLM_LEAK_CHECK=1 ./parseruby < test/sample.rb > working/sample.rb
+	COLM_LEAK_CHECK=1 ./parseruby < test/sample.rb > working/sample.rb 2>&1
 	diff -u test/sample.rb working/sample.rb
 	@echo "ruby grammar: passed"
 
@@ -26,6 +26,6 @@ update: testruby
 	cp working/cases.txt test/cases.txt
 
 clean:
-	rm -rf parseruby parseruby.c testruby testruby.c working
+	rm -rf parseruby parseruby.c testruby testruby.c working .libs
 
 .PHONY: all check update clean

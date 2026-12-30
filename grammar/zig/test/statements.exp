@@ -1,0 +1,670 @@
+fn declarations
+  return
+    id void
+  block
+    const a
+      value
+        number 1
+    var b
+      type
+        id u8
+      align
+        number 4
+      value
+        number 2
+    var c comptime
+      value
+        number 3
+    var d comptime
+      type
+        id u8
+      value
+        number 4
+    destructure
+      const e
+      var f
+        type
+          id u8
+      value
+        call
+          id pair
+    destructure
+      id x
+      const g
+      value
+        call
+          id pair
+    destructure
+      access y
+        id x
+      index
+        id z
+        number 1
+      var h
+      value
+        call
+          id triple
+    destructure
+      const m
+      var n
+        type
+          id u8
+      id x
+      index
+        id y
+        number 0
+      const o
+      value
+        call
+          id five
+    destructure
+      const i
+      id x
+      value
+        call
+          id pair
+    destructure comptime
+      var j
+      var k
+      value
+        call
+          id pair
+    destructure comptime
+      id x
+      const l
+      value
+        call
+          id pair
+fn assignments
+  return
+    id void
+  block
+    =
+      id a
+      id b
+    +=
+      id a
+      id b
+    -=
+      id a
+      id b
+    *=
+      id a
+      id b
+    /=
+      id a
+      id b
+    %=
+      id a
+      id b
+    <<=
+      id a
+      id b
+    >>=
+      id a
+      id b
+    &=
+      id a
+      id b
+    ^=
+      id a
+      id b
+    |=
+      id a
+      id b
+    +%=
+      id a
+      id b
+    -%=
+      id a
+      id b
+    *%=
+      id a
+      id b
+    +|=
+      id a
+      id b
+    -|=
+      id a
+      id b
+    *|=
+      id a
+      id b
+    <<|=
+      id a
+      id b
+    destructure
+      id a
+      id b
+      value
+        init
+          id b
+          id a
+    destructure
+      id a
+      access c
+        id b
+      index
+        id d
+        number 0
+      id _
+      value
+        call
+          id four
+    destructure comptime
+      id a
+      id b
+      value
+        call
+          id pair
+    comptime
+      =
+        id a
+        id b
+    comptime
+      +=
+        id a
+        id b
+    =
+      id _
+      id a
+    =
+      deref
+        access b
+          id a
+      orelse
+        id c
+        id d
+fn blocks
+  return
+    id void
+  block
+    block
+    block
+      call
+        id a
+    block outer:
+      break :outer
+    comptime
+      block
+        call
+          id a
+    comptime
+      block outer:
+        break :outer
+    comptime
+      call
+        id a
+    comptime
+      if
+        id a
+        then
+          call
+            id b
+        else
+          call
+            id c
+    nosuspend
+      block
+        call
+          id a
+    nosuspend
+      call
+        id a
+    suspend
+      block
+        call
+          id a
+    defer
+      call
+        id a
+    defer
+      block
+        call
+          id a
+    defer
+      if
+        id a
+        then
+          call
+            id b
+    defer
+      =
+        id a
+        id b
+    errdefer
+      call
+        id a
+    errdefer err
+      call
+        id b
+        id err
+    errdefer err
+      block
+        call
+          id b
+          id err
+fn ifs
+  return
+    id void
+  block
+    if
+      id a
+      then
+        call
+          id b
+    if
+      id a
+      then
+        call
+          id b
+      else
+        call
+          id c
+    if
+      id a
+      then
+        block
+          call
+            id b
+    if
+      id a
+      then
+        block
+      else
+        block
+    if
+      id a
+      then
+        block
+      else
+        call
+          id b
+    if
+      id a
+      then
+        =
+          id b
+          id c
+      else
+        block
+          call
+            id d
+    if
+      id a
+      then
+        block
+      else
+        if
+          id b
+          then
+            block
+          else
+            if
+              id c
+              then
+                call
+                  id d
+              else
+                call
+                  id e
+    if
+      id a
+      then
+        if
+          id b
+          then
+            call
+              id c
+          else
+            call
+              id d
+    if
+      id a
+      then x
+        block
+          call
+            id b
+            id x
+      else err
+        block
+          call
+            id c
+            id err
+    if
+      id a
+      then *x
+        =
+          deref
+            id x
+          number 1
+      else _
+        block
+    if
+      id a
+      then
+        return
+    if
+      id a
+      then
+        return
+          id b
+      else
+        return
+          id c
+    if
+      id a
+      then
+        block
+    prefix -
+      id b
+    if
+      id a
+      then
+        block
+    init
+      number 1
+      number 2
+    if
+      id a
+      then
+        while
+          id b
+          body
+            call
+              id c
+          else
+            for
+              id d
+              body x
+                call
+                  id e
+                  id x
+fn loops
+  return
+    id void
+  block
+    while
+      id a
+      body
+        call
+          id b
+    while
+      id a
+      body
+        block
+    while
+      id a
+      continue
+        +=
+          id i
+          number 1
+      body
+        block
+    while
+      id a
+      continue
+        destructure
+          id i
+          id j
+          value
+            call
+              id k
+      body
+        block
+    while
+      id a
+      continue
+        block
+          +=
+            id i
+            number 1
+          +=
+            id j
+            number 1
+      body
+        block
+          call
+            id b
+    while
+      id a
+      body x
+        call
+          id b
+          id x
+      else err
+        call
+          id c
+          id err
+    while
+      id a
+      continue
+        +=
+          id i
+          number 1
+      body *x
+        block
+      else
+        block
+    while
+      id a
+      body
+        call
+          id b
+      else
+        call
+          id c
+    while outer:
+      id true
+      body
+        block
+          while
+            id true
+            body
+              continue :outer
+          break :outer
+    while inline
+      id a
+      body
+        block
+    while inline outer:
+      id a
+      continue
+        +=
+          id i
+          number 1
+      body
+        block
+    for
+      id a
+      body x
+        call
+          id b
+          id x
+    for
+      id a
+      body x
+        block
+      else
+        block
+    for
+      id a
+      ..
+        number 0
+      body *x i
+        block
+    for
+      id a
+      id b
+      ..
+        number 1
+        id n
+      ..
+        number 0
+      body x *y i _
+        block
+    for
+      ..
+        number 0
+        number 10
+      body i
+        call
+          id b
+          id i
+      else
+        call
+          id c
+    for outer:
+      id a
+      body _
+        block
+    for inline
+      id a
+      body x
+        block
+    for inline outer:
+      id a
+      body x
+        call
+          id b
+          id x
+    for
+      id a
+      body x
+        for
+          id x
+          body y
+            call
+              id b
+              id y
+fn switches
+  return
+    id void
+  block
+    switch
+      id a
+    switch
+      id a
+      case
+        number 1
+        then
+          call
+            id b
+      case
+        number 2
+        number 3
+        then
+          block
+      case
+        ...
+          number 4
+          number 6
+        number 8
+        then
+          =
+            id c
+            id d
+      case
+        literal tag
+        then x
+          call
+            id e
+            id x
+      case
+        literal other
+        then *x tag
+          block
+      case inline
+        literal a
+        literal b
+        then x tag
+          call
+            id f
+            id x
+            id tag
+      case inline
+        ...
+          number 10
+          number 20
+        then
+          block
+      case
+        error Foo
+        then
+          return
+      case inline else
+        then _
+          block
+    switch state:
+      id a
+      case
+        number 1
+        then
+          continue :state
+            number 2
+      case
+        number 2
+        then
+          continue :state
+      case else
+        then
+          break :state
+    switch
+      id a
+      case
+        number 1
+        then
+          if
+            id b
+            then
+              call
+                id c
+            else
+              call
+                id d
+      case
+        number 2
+        then
+          while
+            id b
+            body
+              call
+                id c
+      case else
+        then
+          comptime
+            unreachable
+      case
+        id _
+        then
+          block
+fn expressions
+  return
+    id void
+  block
+    call
+      id a
+    prefix try
+      call
+        id a
+    catch
+      call
+        id a
+      block
+    catch err
+      call
+        id a
+      switch
+        id err
+        case else
+          then
+            block
+    =
+      id _
+      if
+        id a
+        then
+          id b
+        else
+          id c
+    return

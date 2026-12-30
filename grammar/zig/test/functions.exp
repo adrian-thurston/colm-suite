@@ -1,0 +1,253 @@
+fn nothing
+  return
+    id void
+  block
+fn add pub
+  param a
+    id u32
+  param b
+    id u32
+  return
+    id u32
+  block
+    return
+      +
+        id a
+        id b
+fn trailing
+  param a
+    id u32
+  param b
+    id u32
+  return
+    id void
+  block
+fn unnamed
+  param
+    id u32
+  param
+    pointer slice const
+      id u8
+  param anytype
+  return
+    id void
+  block
+fn special
+  param comptime T
+    id type
+  param noalias p
+    pointer one
+      id T
+  param _ anytype
+  param comptime n anytype
+  return
+    id void
+  block
+fn specialUnnamed
+  param comptime
+    id type
+  param noalias
+    pointer one
+      id u8
+  return
+    id void
+  block
+fn documented
+  doc /// The first.
+  param a
+    id u8
+  doc /// The second,
+  doc /// on two lines.
+  param b
+    id u8
+  return
+    id void
+  block
+fn exported export
+  return
+    id void
+  block
+fn inlined pub inline
+  return
+    id void
+  block
+fn never noinline
+  return
+    id void
+  block
+fn declared extern
+  param
+    id c_int
+  return
+    id c_int
+fn printf pub extern "c"
+  param format
+    pointer many const
+      sentinel
+        number 0
+      id u8
+  param ...
+  return
+    id c_int
+fn onlyMore extern "c"
+  param ...
+  return
+    id void
+fn proto
+  return
+    id void
+fn attributes
+  align
+    number 16
+  addrspace
+    literal generic
+  linksection
+    string ".text"
+  callconv
+    literal c
+  return
+    id noreturn
+  block
+    while
+      id true
+      body
+        block
+fn inferred
+  return !
+    id void
+  block
+fn explicit
+  return
+    !
+      error_set
+        name Oops
+        name Again
+      id u8
+  block
+fn named
+  return
+    !
+      id Error
+      optional
+        pointer one const
+          id u8
+  block
+fn typed
+  param comptime T
+    id type
+  return
+    if
+      ==
+        id T
+        id u8
+      then
+        id u16
+      else
+        id T
+  block
+fn blockType
+  return
+    block blk:
+      break :blk
+        id u8
+  block
+    return
+      number 1
+fn switched
+  param comptime n
+    id u8
+  return
+    switch
+      id n
+      case
+        number 0
+        then
+          id u8
+      case else
+        then
+          id u16
+  block
+const a
+  value
+    number 1
+var b
+  type
+    id u32
+  value
+    number 2
+const c pub
+  type
+    pointer slice const
+      id u8
+  value
+    string "c"
+var d threadlocal
+  type
+    id u8
+  value
+    number 0
+var e pub threadlocal
+  type
+    id u8
+  value
+    number 0
+var f export
+  type
+    id u8
+  value
+    number 0
+var g extern
+  type
+    id u8
+const h extern "c"
+  type
+    id c_int
+var errno pub extern "c" threadlocal
+  type
+    id c_int
+var i
+  type
+    id u8
+  align
+    number 4
+  addrspace
+    literal gs
+  linksection
+    string ".data"
+  value
+    id undefined
+var j
+  align
+    number 8
+  value
+    @as
+      id u8
+      number 1
+const Callback
+  value
+    pointer one const
+      fn
+        param
+          optional
+            pointer one
+              id anyopaque
+        param
+          id u8
+        callconv
+          literal c
+        return
+          id void
+const Returns
+  value
+    fn
+      return
+        fn
+          return
+            id void
+const Named
+  value
+    fn named
+      param a
+        id u8
+      return
+        id void

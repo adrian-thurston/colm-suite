@@ -1,0 +1,85 @@
+#
+# JSON, as RFC 8259 defines it, with no extensions: no comments, no trailing
+# commas, no NaN or Infinity, and no byte order mark at the start.
+#
+# Parse a document. Any value can be one, not only an object or an array. A
+# program can include this file into a namespace of its own to keep the names
+# here out of its way.
+#
+
+lex
+	literal `{ `} `[ `] `: `,
+	literal `true `false `null
+
+	#
+	# Numbers. The sign is part of the number. A leading zero, as in 012, scans
+	# as two numbers, which no production takes side by side.
+	#
+	rl integer  / '0' | [1-9] [0-9]* /
+	rl fraction / '.' [0-9]+ /
+	rl exponent / [eE] [+\-]? [0-9]+ /
+
+	token number / '-'? integer fraction? exponent? /
+
+	#
+	# One character of UTF-8 beyond ASCII, as RFC 3629 defines it: no overlong
+	# forms, no surrogates and nothing above U+10FFFF.
+	#
+	rl utf8_tail / 0x80 .. 0xBF /
+	rl utf8_2    / 0xC2 .. 0xDF utf8_tail /
+	rl utf8_3 /
+		0xE0         0xA0 .. 0xBF  utf8_tail |
+		0xE1 .. 0xEC utf8_tail     utf8_tail |
+		0xED         0x80 .. 0x9F  utf8_tail |
+		0xEE .. 0xEF utf8_tail     utf8_tail
+	/
+	rl utf8_4 /
+		0xF0         0x90 .. 0xBF  utf8_tail utf8_tail |
+		0xF1 .. 0xF3 utf8_tail     utf8_tail utf8_tail |
+		0xF4         0x80 .. 0x8F  utf8_tail utf8_tail
+	/
+
+	#
+	# Strings. The control characters, 0x00 to 0x1F, have to be escaped. As in
+	# the RFC, a \u escape can be half of a surrogate pair with no other half.
+	#
+	rl unescaped / ( 0x20 .. 0x7F ) - '"' - '\\' | utf8_2 | utf8_3 | utf8_4 /
+	rl escaped   / '\\' ( ["\\/bfnrt] | 'u' [0-9a-fA-F]{4} ) /
+
+	token string / '"' ( unescaped | escaped )* '"' /
+
+	ignore / [ \t\n\r]+ /
+end
+
+def member
+	[string `: value]
+
+def members
+	[member `, Rest: members]
+|	[member]
+
+# The members child of an empty object is nil.
+def object
+	[`{ members `}]
+|	[`{ `}]
+
+def elements
+	[value `, Rest: elements]
+|	[value]
+
+# The elements child of an empty array is nil.
+def array
+	[`[ elements `]]
+|	[`[ `]]
+
+def value
+	[object]  :Object
+|	[array]   :Array
+|	[string]  :String
+|	[number]  :Number
+|	[`true]   :True
+|	[`false]  :False
+|	[`null]   :Null
+
+def document
+	[value]

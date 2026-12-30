@@ -1,0 +1,10 @@
+include 'json.lm'
+
+parse D: document[ stdin ]
+
+if ( ! D ) {
+	prints( stderr, error, "\n" )
+	exit( 1 )
+}
+
+print( D )

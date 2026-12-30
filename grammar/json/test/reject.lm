@@ -1,0 +1,76 @@
+# Texts that aren't JSON, each with the line and column of its error.
+include 'json.lm'
+
+void reject_text( Text: str )
+{
+	parse D: document[ Text ]
+	if ( D )
+		print( "accepted: ", Text, "\n" )
+	else
+		print( error.line, ":", error.col, " <", Text, ">\n" )
+}
+
+# Not one whole value.
+reject_text( '' )
+reject_text( ' ' )
+reject_text( '1 2' )
+reject_text( '{} {}' )
+reject_text( '[1' )
+reject_text( '{"a":1' )
+reject_text( '[1]]' )
+reject_text( '[1}' )
+
+# Commas and colons.
+reject_text( '[1,]' )
+reject_text( '[,1]' )
+reject_text( '[1,,2]' )
+reject_text( '[1 2]' )
+reject_text( '{"a":1,}' )
+reject_text( '{"a":1 "b":2}' )
+reject_text( '{"a" 1}' )
+reject_text( '{"a"}' )
+reject_text( '{"a":}' )
+reject_text( '["a":1]' )
+
+# Only a string can be a name.
+reject_text( '{1:2}' )
+reject_text( '{a:1}' )
+reject_text( '{null:1}' )
+
+# Numbers.
+reject_text( '[01]' )
+reject_text( '[-01]' )
+reject_text( '[+1]' )
+reject_text( '[-]' )
+reject_text( '[- 1]' )
+reject_text( '[.5]' )
+reject_text( '[5.]' )
+reject_text( '[5.e1]' )
+reject_text( '[1e]' )
+reject_text( '[1e+]' )
+reject_text( '[0x1F]' )
+reject_text( '[NaN]' )
+reject_text( '[-Infinity]' )
+
+# Names.
+reject_text( '[True]' )
+reject_text( '[nul]' )
+reject_text( '[nulll]' )
+reject_text( '[truefalse]' )
+
+# Strings.
+reject_text( '["a]' )
+reject_text( '[\'a\']' )
+reject_text( '["\\"]' )
+reject_text( '["\\a"]' )
+reject_text( '["\\x41"]' )
+reject_text( '["\\u12"]' )
+reject_text( '["\\u12G4"]' )
+reject_text( '["\\U0041"]' )
+
+# Comments.
+reject_text( '[1 // one\n]' )
+reject_text( '[1 /* one */]' )
+
+# A later line.
+reject_text( '{\n\t"a": 1,\n\t"b": 2,\n}' )

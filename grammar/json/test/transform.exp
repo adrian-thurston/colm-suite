@@ -1,0 +1,5 @@
+size: [80, 80]
+list: [ 1, {"new": null, "b": {"new": [2]}} ]
+none: {}
+{"none": {}, "list": [ 1, {"new": null, "b": {"new": [2]}} ], "size": [80, 80]}
+ok

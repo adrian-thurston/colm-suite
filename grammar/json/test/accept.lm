@@ -1,0 +1,57 @@
+# Texts that are JSON. Each prints back as it was.
+include 'json.lm'
+
+bool same( Text: str )
+{
+	parse D: document[ Text ]
+	if ( ! D )
+		return false
+	return %D == Text
+}
+
+void accept( Text: str )
+{
+	if ( same( Text ) )
+		print( "ok: ", Text, "\n" )
+	else
+		print( "FAILED: ", Text, "\n" )
+}
+
+# Any value can be a document.
+accept( '{}' )
+accept( '[]' )
+accept( '"text"' )
+accept( 'true' )
+accept( 'false' )
+accept( 'null' )
+
+# Numbers.
+accept( '0' )
+accept( '-0' )
+accept( '10' )
+accept( '-120' )
+accept( '0.0' )
+accept( '3.140' )
+accept( '1e5' )
+accept( '1E+05' )
+accept( '-0.5e-07' )
+accept( '123456789012345678901234567890' )
+
+# Strings: each escape, and what needs none.
+accept( '""' )
+accept( '"\\" \\\\ \\/ \\b \\f \\n \\r \\t"' )
+accept( '"\\u0041\\u00e9\\uD83D\\uDE00\\uABCD"' )
+accept( '"\\ud800"' )
+accept( '"\\\\"' )
+accept( '"/ \' {}[]:, true 1 // /* */"' )
+
+# Nesting.
+accept( '[[[[]]],[[],[]]]' )
+accept( '{"":{"":{"":[{}]}}}' )
+accept( '[{"a":1},{"a":1,"a":2}]' )
+
+# White space can go around any token.
+if ( same( ' [ 1 , "a b" , { "k" : null } ] ' ) )
+	print( "ok: spaces\n" )
+if ( same( '\t[\r\n\t1\t,\r\n\t{\n"k"\n:\n2\n}\r\n]\n' ) )
+	print( "ok: tabs and line breaks\n" )

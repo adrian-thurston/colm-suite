@@ -1,0 +1,64 @@
+# The bytes a string can hold. Those beyond ASCII have to be UTF-8. Colm has no
+# escape for such a byte, so the bytes come out of characters that hold them.
+include 'json.lm'
+
+void check( What: str, Text: str )
+{
+	parse D: document[ '"' Text '"' ]
+	if ( ! D )
+		print( What, ": rejected\n" )
+	else if ( $D == '"' + Text + '"' )
+		print( What, ": ok\n" )
+	else
+		print( What, ": changed\n" )
+}
+
+str first( S: str )
+	{ return S.prefix( 1 ) }
+
+str last( S: str )
+	{ return S.suffix( S.length - 1 ) }
+
+C2: str = first( "©" )
+DF: str = first( "ߊ" )
+E0: str = first( "ก" )
+ED: str = first( "한" )
+F0: str = first( "😀" )
+F4: str = first( "􏿿" )
+
+T80: str = last( "À" )
+T8F: str = last( "Ï" )
+T90: str = last( "Ð" )
+T9F: str = last( "ß" )
+TA0: str = last( "à" )
+TBF: str = last( "ÿ" )
+
+check( "text", "naïve 한국어 €5 😀" )
+
+# The first and last character of each length, and those next to them.
+check( "U+0080", C2 + T80 )
+check( "U+07FF", DF + TBF )
+check( "U+07FF in three bytes", E0 + T9F + TBF )
+check( "U+0800", E0 + TA0 + T80 )
+check( "U+D7FF", ED + T9F + TBF )
+check( "U+D800, a surrogate", ED + TA0 + T80 )
+check( "U+FFFF in four bytes", F0 + T8F + TBF + TBF )
+check( "U+10000", F0 + T90 + T80 + T80 )
+check( "U+10FFFF", F4 + T8F + TBF + TBF )
+check( "U+110000", F4 + T90 + T80 + T80 )
+
+# Characters cut short, and a byte too many.
+check( "one byte of two", C2 )
+check( "two bytes of three", E0 + TA0 )
+check( "three bytes of four", F0 + T90 + T80 )
+check( "no first byte", T80 )
+check( "three bytes of two", C2 + T80 + T80 )
+
+# Control characters have to be escaped.
+check( "nul", "a\0b" )
+check( "backspace", "a\bb" )
+check( "tab", "a\tb" )
+check( "newline", "a\nb" )
+check( "vertical tab", "a\vb" )
+check( "form feed", "a\fb" )
+check( "return", "a\rb" )

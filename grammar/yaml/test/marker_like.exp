@@ -1,0 +1,21 @@
++STR
++DOC
++MAP
+=VAL :---a
+=VAL :1
+=VAL :...b
+=VAL :2
+=VAL :c
+=VAL :---
+=VAL :d
+=VAL :a ---
+=VAL :e
++SEQ []
+=VAL :---
+=VAL :...
+-SEQ
+=VAL :f
+=VAL :--- g
+-MAP
+-DOC
+-STR

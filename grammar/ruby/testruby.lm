@@ -1,0 +1,116 @@
+#
+# Runs a file of test cases for the grammar, read from stdin. A case is some
+# Ruby, then a line that starts with #=> and says what the parse gives. Blank
+# lines and ## comments between cases are left out of them.
+#
+# The file is printed back with the result of each case in its #=> line, so a
+# case passes when its line stays as it was. The result is one of:
+#
+#   #=> the text of each token, with < > around those that make up a tree
+#   #=> error at LINE:COL
+#   #=> prints as TEXT, when printing the tree doesn't give back the program
+#
+# The lines and columns in it count from the start of the case. In the text of
+# a token, a line break is shown as \n. A here-document has its body after it.
+#
+include 'ruby.lm'
+
+namespace cases
+	lex
+		token result / '#=>' [^\n]* '\n' /
+		token between / '##' [^\n]* '\n' /
+		token blank_line / '\n' /
+		token line / [^\n]+ '\n' /
+	end
+
+	def item
+		[result]
+	|	[between]
+	|	[blank_line]
+	|	[line]
+
+	def file
+		[item*]
+end
+
+# The text on one line.
+str one_line( Text: str )
+{
+	Result: str = ""
+	I: int = 0
+	while I < Text.length {
+		Rest: str = Text.suffix( I )
+		if Rest.prefix( 1 ) == "\n"
+			Result = Result + "\\n"
+		else
+			Result = Result + Rest.prefix( 1 )
+		I = I + 1
+	}
+	return Result
+}
+
+# The tokens of a tree. Those of each def with more than one part go in < >.
+str outline( T: any )
+{
+	Text: str = ""
+	Parts: int = 0
+	Children: int = 0
+	for C: any in child( T ) {
+		Children = Children + 1
+		Part: str = outline( C )
+		if Part != "" {
+			if Parts > 0
+				Text = Text + " "
+			Text = Text + Part
+			Parts = Parts + 1
+		}
+	}
+
+	if Children == 0 {
+		Text = one_line( $T )
+		for H: ruby::heredoc_begin in T
+			Text = "<" + Text + " " + outline( H.Body ) + ">"
+	}
+	elsif Parts > 1
+		Text = "<" + Text + ">"
+	return Text
+}
+
+str run( Case: str )
+{
+	Ruby: ruby = new_ruby()
+	parse P: ruby::program( Ruby )[ Case ]
+	if !P
+		return "error at [error.line]:[error.col]"
+
+	Printed: str = "[P]"
+	if Printed != Case
+		return "prints as " + one_line( Printed )
+	return outline( P )
+}
+
+parse File: cases::file[ stdin ]
+if !File {
+	send stderr "[error]
+	exit( 1 )
+}
+
+Case: str = ""
+for I: cases::item in File {
+	if I.result {
+		# The line break before the result isn't part of the case.
+		print( "#=> ", run( Case.prefix( Case.length - 1 ) ), "\n" )
+		Case = ""
+	}
+	else {
+		print( I )
+		if Case != "" || I.line
+			Case = Case + "[I]"
+	}
+}
+
+# What follows the last result has none.
+if Case != "" {
+	send stderr "testruby: the last case has no #=> line
+	exit( 1 )
+}

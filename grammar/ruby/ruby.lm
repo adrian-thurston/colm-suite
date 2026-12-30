@@ -1,0 +1,2873 @@
+#
+# A grammar for Ruby, following the syntax of Ruby 3.3.
+#
+# Use it with:
+#
+#   include 'ruby.lm'
+#
+#   Ruby: ruby = new_ruby()
+#   parse P: ruby::program( Ruby )[ stdin ]
+#
+# Ruby can't be scanned without knowing what came before. A / can divide or
+# start a regular expression, a { can open a hash or a block, and a line break
+# can end a statement or mean nothing. As in Ruby's own parser, the scanner
+# keeps a state, set by the last token, and token actions use it to pick the
+# token the parser gets. The parser then has one choice at each point, so it
+# doesn't have to backtrack.
+#
+# The tokens named in the grammar with an empty pattern, such as uminus and
+# lbrace_block, are the ones that only an action makes. Patterns and
+# constructors are scanned without running actions, so name these tokens in
+# the list form of a pattern: [uminus arg], not "-[arg]".
+#
+# A program can end without a line break, unless its last token is a label, as
+# in foo a:, which needs one after it.
+#
+# The grammar takes a little more than Ruby does. It doesn't check:
+#
+#  - the order of arguments and parameters, such as an argument after a: 1.
+#  - what a name stands for: a yield, a break or a ^a pattern where there is
+#    nothing for it to refer to, or a constant assigned in a method.
+#  - the options after a regular expression, or the escapes in a string.
+#
+# It also takes a few forms that Ruby's parser refuses: a, *b, = c and
+# a.. || b and a ? b :16, and an in clause that isn't at the start of a line or
+# after a ;, as in case a in B.
+#
+# Nor does it see the local variables that a regular expression with named
+# groups assigns, as in /(?<a>.)/ =~ b. After one, a -1 is read as a call.
+#
+# It rejects a % literal that a space opens and closes, which Ruby takes.
+#
+# A token's line, col and pos say where it is in the program. For those that
+# follow the start of a here-document on its line, they count from it instead.
+#
+# Printing a tree gives back the text it was parsed from, here-documents
+# included. The body of a here-document is kept as ignored text, after the line
+# that starts it, and as the attribute Body of its heredoc_begin.
+#
+
+#
+# Scanner states. What comes next is:
+#
+# The start of an expression. The order matters: see is_beg().
+global RB_BEG: int = 0
+# The start of an item in a list, which can have a label: foo( a: 1 )
+global RB_ITEM: int = 1
+# The value of a label, or what follows a label without one.
+global RB_LABEL: int = 2
+# The value of a return, break, next or rescue, or the end of the statement.
+global RB_MID: int = 3
+# The name of a class, or << and an object.
+global RB_CLASS: int = 4
+# The body of a method, after its parameters in parentheses, or an =.
+global RB_BODY: int = 5
+
+# An operator or, after a space, the first argument of a command.
+global RB_ARG: int = 6
+# The same after defined? and not, whose operand isn't a command's argument.
+global RB_OPERAND: int = 7
+
+# An operator, or the end of the expression.
+global RB_END: int = 8
+# The same after a local variable.
+global RB_LVAR: int = 9
+# The same after the ) of an argument in parentheses: foo (1) { }
+global RB_ENDARG: int = 10
+# The parameters of a method or a lambda.
+global RB_PARAMS: int = 11
+
+#
+# What the brackets and keywords that are open were opened by.
+#
+global RB_TOP: int = 0
+global RB_PAREN: int = 1
+# The ( of an argument, as in foo (1), 2
+global RB_ARG_PAREN: int = 2
+global RB_BRACK: int = 3
+global RB_BRACE: int = 4
+# The #{ in a string.
+global RB_INTERP: int = 5
+# A keyword that ends with an end.
+global RB_KEYWORD: int = 6
+# The ( around the object of a singleton method: def (a.b).c
+global RB_OBJECT: int = 7
+
+# An open bracket or keyword.
+struct ruby_frame
+	Kind: int
+
+	# In the condition of a while or until, or the list of a for. The next do
+	# starts the loop's body.
+	Loop: int
+
+	# In the arguments of a command. The next do belongs to the command.
+	Command: int
+
+	# After a ->. The next { or do starts the lambda's body.
+	Lambda: int
+
+	# In the head of a def, up to the end of its parameters.
+	Def: int
+
+	# In the pattern of an in, where a line break ends a label.
+	Pattern: int
+
+	# How many scopes are open inside it.
+	Scopes: int
+end
+
+# The local variables of a method, class, block or lambda.
+struct ruby_scope
+	Vars: map<str, int>
+
+	# A block sees the variables around it.
+	Block: bool
+end
+
+# An open string in double quotes or backticks, or % literal.
+struct ruby_quote
+	Open: str
+	Close: str
+	Nest: int
+
+	# Allows #{ }.
+	Interp: bool
+	Regexp: bool
+
+	# Can be a label: { "a b": 1 }
+	Label: bool
+end
+
+# An open here-document.
+struct ruby_heredoc
+	Id: str
+
+	# The closing line can be indented.
+	Indent: bool
+
+	# At the start of a line.
+	Bol: bool
+
+	# How many bodies were waiting for the end of the line outside it.
+	Outer: int
+end
+
+context ruby
+	#
+	# Scanner data
+	#
+
+	# One of the states above.
+	State: int
+
+	# Is there a space, or ignored text, before the token?
+	Space: bool
+
+	# Has there been a token yet?
+	Started: bool
+
+	# The innermost is the head.
+	Frames: list<ruby_frame>
+	Scopes: list<ruby_scope>
+	Quotes: list<ruby_quote>
+	Heredocs: list<ruby_heredoc>
+
+	# The here-documents started on the current line.
+	Bodies: list<heredoc_body>
+
+	bool is_beg()
+	{
+		return State <= RB_BODY
+	}
+
+	bool is_arg()
+	{
+		if State == RB_ARG || State == RB_OPERAND
+			return true
+		return false
+	}
+
+	bool is_end()
+	{
+		return State >= RB_END
+	}
+
+	# The state after a name. It can be a method's, unless it follows a value.
+	int after_name()
+	{
+		if State == RB_END || State == RB_LVAR || State == RB_ENDARG
+			return RB_END
+		return RB_ARG
+	}
+
+	# Could the token start a command's first argument, going by the space
+	# before it? A token that can also be an operator does only when there is
+	# no space after it: foo -1 is a command, and foo - 1 a subtraction.
+	bool is_command_arg()
+	{
+		if Space && is_arg()
+			return true
+		return false
+	}
+
+	# Is an operator that has a prefix form a prefix here? Tight is true when
+	# no space follows it.
+	bool is_prefix( Tight: bool )
+	{
+		if is_beg() || ( Tight && is_command_arg() )
+			return true
+		return false
+	}
+
+	# Can a name with a colon after it be a label here? In a ? b: c and at the
+	# start of a statement it isn't one.
+	bool is_label()
+	{
+		if State == RB_ITEM || State == RB_LABEL || is_arg() || State == RB_LVAR ||
+				State == RB_PARAMS
+			return true
+		return false
+	}
+
+	# Does a keyword that can be a modifier start a statement of its own?
+	bool is_statement_keyword()
+	{
+		if is_beg() && State != RB_MID
+			return true
+		return false
+	}
+
+	# Set the state for the next token.
+	void next( S: int )
+	{
+		Started = true
+		State = S
+		Space = false
+	}
+
+	# A token that starts an expression. After a method's name it starts the
+	# arguments of a command. The method can have the name of a local variable.
+	void start_expr()
+	{
+		if State == RB_ARG || State == RB_LVAR
+			Frames->top->Command = 1
+	}
+
+	void push_scope( Block: bool )
+	{
+		new S: ruby_scope()
+		S->Vars = new map<str, int>()
+		S->Block = Block
+		Scopes->push( S )
+	}
+
+	void push_frame( Kind: int )
+	{
+		new F: ruby_frame()
+		F->Kind = Kind
+		F->Scopes = Scopes->length
+		Frames->push( F )
+	}
+
+	# Close the scopes opened since the innermost frame was.
+	void close_scopes()
+	{
+		while Scopes->length > Frames->top->Scopes
+			Scopes->pop()
+	}
+
+	# Close the innermost bracket or keyword. An unmatched one is left for the
+	# parser to report.
+	void pop_frame()
+	{
+		if Frames->length > 1 {
+			Frames->pop()
+			close_scopes()
+		}
+	}
+
+	# The end of a statement, or of the part of one where a do or a label is
+	# special.
+	void end_clause()
+	{
+		Frames->top->Loop = 0
+		Frames->top->Command = 0
+		Frames->top->Def = 0
+		Frames->top->Pattern = 0
+		close_scopes()
+	}
+
+	# Is there a here-document whose body comes after the line that ends here?
+	bool body_waits()
+	{
+		if Heredocs->length > 0
+			return Bodies->length > Heredocs->top->Outer
+		return Bodies->length > 0
+	}
+
+	void declare( Name: str )
+	{
+		Scopes->top->Vars->insert( Name, 1 )
+	}
+
+	bool is_local( Name: str )
+	{
+		for S: ruby_scope in Scopes {
+			if S->Vars->contains( Name )
+				return true
+			if !S->Block
+				return false
+		}
+		return false
+	}
+
+	# Does a line break end the statement?
+	bool ends_statement()
+	{
+		if State == RB_BEG || State == RB_ITEM || State == RB_CLASS || State == RB_BODY
+			return false
+		if State == RB_LABEL && !Frames->top->Pattern && !Frames->top->Def
+			return false
+		return true
+	}
+
+	void push_quote( Open: str, Interp: bool, Regexp: bool )
+	{
+		new Q: ruby_quote()
+		Q->Open = Open
+		Q->Close = Open
+		if Open == '('
+			Q->Close = ')'
+		elsif Open == '['
+			Q->Close = ']'
+		elsif Open == '{'
+			Q->Close = '}'
+		elsif Open == '<'
+			Q->Close = '>'
+		else
+			Q->Open = ''
+		Q->Interp = Interp
+		Q->Regexp = Regexp
+		Quotes->push( Q )
+	}
+
+	# Start a #{ }, whose text is scanned as a program.
+	void push_interp()
+	{
+		push_frame( RB_INTERP )
+		next( RB_BEG )
+	}
+
+	#
+	# Precedence, from the lowest to the highest
+	#
+	left mod_if, mod_unless, mod_while, mod_until, kw_in
+	left kw_or, kw_and
+	right kw_not
+	nonassoc kw_defined
+	right eq, op_asgn, def_eq
+	left mod_rescue
+	right question, colon
+	nonassoc dot2, dot3, bdot2, bdot3
+	left oror
+	left andand
+	nonassoc cmp, eqeq, eqeqeq, neq, match_op, nmatch
+	left gt, geq, lt, leq
+	left pipe, caret
+	left bitand
+	left lshift, rshift
+	left plus, minus
+	left mult, div, percent
+	right uminus_num, uminus
+	right pow
+	right bang, tilde, uplus
+
+	#
+	# Names. Any byte outside ASCII can be in a name.
+	#
+	rl high_byte   / 0x80 .. 0xff /
+	rl name_char   / [a-zA-Z0-9_] | high_byte /
+	rl lower_name  / ( [a-z_] | high_byte ) name_char* /
+	rl upper_name  / [A-Z] name_char* /
+	rl any_name    / lower_name | upper_name /
+	rl ivar_name   / '@' any_name /
+	rl cvar_name   / '@@' any_name /
+	rl gvar_name   / '$' ( any_name | [1-9] [0-9]* | '-' name_char |
+			[~*$?!@/\\;,.=:<>"&`'+0_] ) /
+
+	# Operators that are the names of methods.
+	rl method_op   / '|' | '^' | '&' | '<=>' | '==' | '===' | '=~' | '>' |
+			'>=' | '<' | '<=' | '!=' | '<<' | '>>' | '+' | '-' | '*' | '/' |
+			'%' | '**' | '!' | '!~' | '~' | '+@' | '-@' | '~@' | '!@' |
+			'[]' | '[]=' | '`' /
+
+	# The start of a here-document.
+	rl heredoc_name / '<<' [~\-]? ( any_name | '"' [^"\n]+ '"' |
+			"'" [^'\n]+ "'" | '`' [^`\n]+ '`' ) /
+
+	# Interpolation without braces.
+	rl plain_interp / '#' ( ivar_name | cvar_name | gvar_name ) /
+
+	#
+	# Line breaks and comments
+	#
+	rl blank        / [ \t\r\f\v] /
+	rl line_comment / '#' [^\n]* /
+	rl block_comment
+		/ ( '=begin' any* ) :>> '\n=end' ( blank [^\n]* )? '\n' /
+
+	# A line break, and the lines after it that hold nothing.
+	rl line_break
+		/ '\n' ( blank* line_comment? '\n' | block_comment )* blank* /
+
+	# A block comment that the input ends in, without a line break.
+	rl last_comment / ( '=begin' any* ) :>> '\n=end' ( blank [^\n]* )? /
+
+	# A line break before a . that goes on with a method call.
+	rl call_break / '\n' ( blank* line_comment '\n' )* blank* /
+
+	#
+	# Numbers
+	#
+	rl digits      / [0-9] ( '_'? [0-9] )* /
+	rl integer_lit / digits | '0' [xX] xdigit ( '_'? xdigit )* |
+			'0' [bB] [01] ( '_'? [01] )* | '0' [oO] [0-7] ( '_'? [0-7] )* |
+			'0' [dD] digits /
+	rl exponent    / [eE] [+\-]? digits /
+
+	#
+	# The characters of a ?x literal
+	#
+	rl escaped_char / '\\' (
+			( 'u' xdigit{4} ) | ( 'u{' [^}]* '}' ) | ( 'x' xdigit{1,2} ) |
+			[0-7]{1,3} |
+			( ( 'C-' | 'c' | 'M-' ) ( '\\' ( 'C-' | 'c' | 'M-' ) )*
+				( [^\\] | '\\' any ) ) |
+			any ) /
+
+	# The comments and blank lines that a program starts with, such as a #! line
+	# and magic comments. They are a token, not ignored text, so that they stay
+	# in the tree of a program that is nothing else.
+	token leader
+		/ ( blank | '\n' | line_comment '\n' | block_comment )*
+			( blank | '\n' | block_comment | line_comment '\n'? | last_comment ) /
+
+	#
+	# The scanner's main region: everything but names after a . or a def, and
+	# the insides of strings.
+	#
+	lex
+		ignore ws //
+
+		token space_text / ( blank | '\\' '\r'? '\n' )+ /
+		{
+			input->push_ignore( make_token( typeid<ws>, input->pull( match_length ) ) )
+			Space = true
+		}
+
+		# A comment at the end of a line. The rest go with the line break before
+		# them.
+		token comment_text /line_comment/
+		{
+			input->push_ignore( make_token( typeid<ws>, input->pull( match_length ) ) )
+		}
+
+		#
+		# Line breaks
+		#
+
+		# The end of a statement, unless more has to follow. The bodies of the
+		# here-documents started on the line come after it.
+		token nl / line_break last_comment? /
+		{
+			Text: str = input->pull( 1 )
+			if match_length > 1 {
+				Rest: str = input->pull( match_length - 1 )
+				input->push_ignore( make_token( typeid<ws>, Rest ) )
+			}
+
+			while body_waits() {
+				Body: heredoc_body = Bodies->pop_tail()
+				input->push_ignore( Body )
+			}
+
+			if ends_statement() {
+				input->push( make_token( typeid<nl>, Text ) )
+				end_clause()
+				next( RB_BEG )
+			}
+			else {
+				input->push_ignore( make_token( typeid<ws>, Text ) )
+				Space = true
+			}
+		}
+
+		# The next line goes on with a method call, or closes a bracket. The
+		# line break never matters. There can be comments before a method call,
+		# but no blank lines.
+		token line_join
+			/ call_break ( '.' [^.] | '&.' ) | line_break [)\]}] /
+		{
+			Len: int = match_length - 1
+			Last: str = match_text.suffix( Len )
+			if Last != ')' && Last != ']' && Last != '}'
+				Len = Len - 1
+
+			Text: str = input->pull( 1 )
+			if Len > 1 {
+				Rest: str = input->pull( Len - 1 )
+				input->push_ignore( make_token( typeid<ws>, Rest ) )
+			}
+
+			while body_waits() {
+				Body: heredoc_body = Bodies->pop_tail()
+				input->push_ignore( Body )
+			}
+			input->push_ignore( make_token( typeid<ws>, Text ) )
+			Space = true
+		}
+
+		token semi /';'/
+		{
+			input->push( make_token( typeid<semi>, input->pull( 1 ) ) )
+			end_clause()
+			next( RB_BEG )
+		}
+
+		# The end of the program. What follows is data.
+		token data_section //
+		token data_break / line_break '__END__' ( '\r'? '\n' any* )? /
+		{
+			Text: str = input->pull( match_length )
+			input->push( make_token( typeid<data_section>, Text ) )
+		}
+		# Only a line that is nothing else ends the program. Without a line break
+		# before it, that is the first one.
+		token data_start / '__END__' ( '\r'? '\n' any* )? /
+		{
+			if Started {
+				input->push( make_token( typeid<ident>, input->pull( 7 ) ) )
+				start_expr()
+				next( RB_ARG )
+			}
+			else {
+				Text: str = input->pull( match_length )
+				input->push( make_token( typeid<data_section>, Text ) )
+			}
+		}
+
+		#
+		# Keywords
+		#
+		token kw_alias /'alias'/
+		{
+			input->push( make_token( typeid<kw_alias>, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token kw_undef /'undef'/
+		{
+			input->push( make_token( typeid<kw_undef>, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token kw_and /'and'/
+		{
+			input->push( make_token( typeid<kw_and>, input->pull( match_length ) ) )
+			Frames->top->Command = 0
+			next( RB_BEG )
+		}
+		token kw_or /'or'/
+		{
+			input->push( make_token( typeid<kw_or>, input->pull( match_length ) ) )
+			Frames->top->Command = 0
+			next( RB_BEG )
+		}
+		token kw_not /'not'/
+		{
+			input->push( make_token( typeid<kw_not>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_OPERAND )
+		}
+		token kw_defined /'defined?'/
+		{
+			input->push( make_token( typeid<kw_defined>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_OPERAND )
+		}
+
+		token kw_begin /'begin'/
+		{
+			input->push( make_token( typeid<kw_begin>, input->pull( match_length ) ) )
+			start_expr()
+			push_frame( RB_KEYWORD )
+			next( RB_BEG )
+		}
+		token kw_case /'case'/
+		{
+			input->push( make_token( typeid<kw_case>, input->pull( match_length ) ) )
+			start_expr()
+			push_frame( RB_KEYWORD )
+			next( RB_BEG )
+		}
+		token kw_for /'for'/
+		{
+			input->push( make_token( typeid<kw_for>, input->pull( match_length ) ) )
+			start_expr()
+			push_frame( RB_KEYWORD )
+			Frames->top->Loop = 1
+			next( RB_BEG )
+		}
+		token kw_class /'class'/
+		{
+			input->push( make_token( typeid<kw_class>, input->pull( match_length ) ) )
+			start_expr()
+			push_scope( false )
+			push_frame( RB_KEYWORD )
+			next( RB_CLASS )
+		}
+		token kw_module /'module'/
+		{
+			input->push( make_token( typeid<kw_module>, input->pull( match_length ) ) )
+			start_expr()
+			push_scope( false )
+			push_frame( RB_KEYWORD )
+			next( RB_BEG )
+		}
+		token kw_def /'def'/
+		{
+			input->push( make_token( typeid<kw_def>, input->pull( match_length ) ) )
+			start_expr()
+			push_scope( false )
+			push_frame( RB_KEYWORD )
+			Frames->top->Def = 1
+			next( RB_BEG )
+		}
+		token kw_end /'end'/
+		{
+			input->push( make_token( typeid<kw_end>, input->pull( match_length ) ) )
+			pop_frame()
+			next( RB_END )
+		}
+
+		# These can follow a statement, as modifiers. As modifiers they end the
+		# arguments of a command, and have no end.
+		token mod_if //
+		token kw_if /'if'/
+		{
+			Type: int = typeid<mod_if>
+			if is_statement_keyword() {
+				Type = typeid<kw_if>
+				push_frame( RB_KEYWORD )
+			}
+			else
+				Frames->top->Command = 0
+			input->push( make_token( Type, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token mod_unless //
+		token kw_unless /'unless'/
+		{
+			Type: int = typeid<mod_unless>
+			if is_statement_keyword() {
+				Type = typeid<kw_unless>
+				push_frame( RB_KEYWORD )
+			}
+			else
+				Frames->top->Command = 0
+			input->push( make_token( Type, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token mod_while //
+		token kw_while /'while'/
+		{
+			Type: int = typeid<mod_while>
+			if is_statement_keyword() {
+				Type = typeid<kw_while>
+				push_frame( RB_KEYWORD )
+				Frames->top->Loop = 1
+			}
+			else
+				Frames->top->Command = 0
+			input->push( make_token( Type, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token mod_until //
+		token kw_until /'until'/
+		{
+			Type: int = typeid<mod_until>
+			if is_statement_keyword() {
+				Type = typeid<kw_until>
+				push_frame( RB_KEYWORD )
+				Frames->top->Loop = 1
+			}
+			else
+				Frames->top->Command = 0
+			input->push( make_token( Type, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token mod_rescue //
+		token kw_rescue /'rescue'/
+		{
+			if is_statement_keyword() {
+				input->push( make_token( typeid<kw_rescue>, input->pull( match_length ) ) )
+				next( RB_MID )
+			}
+			else {
+				input->push( make_token( typeid<mod_rescue>, input->pull( match_length ) ) )
+				Frames->top->Command = 0
+				next( RB_BEG )
+			}
+		}
+
+		# The do of a loop, whose end the loop's keyword has counted, the do of
+		# a lambda, and the do of a command's block, which goes past the
+		# command's arguments: in foo bar do end the block is foo's.
+		token do_loop //
+		token do_lambda //
+		token do_command //
+		token kw_do /'do'/
+		{
+			Type: int = typeid<kw_do>
+			if Frames->top->Lambda {
+				Type = typeid<do_lambda>
+				Frames->top->Lambda = 0
+				push_frame( RB_KEYWORD )
+			}
+			elsif Frames->top->Loop {
+				Type = typeid<do_loop>
+				end_clause()
+			}
+			else {
+				if Frames->top->Command {
+					Type = typeid<do_command>
+					Frames->top->Command = 0
+				}
+				push_scope( true )
+				push_frame( RB_KEYWORD )
+			}
+			input->push( make_token( Type, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+
+		token kw_then /'then'/
+		{
+			input->push( make_token( typeid<kw_then>, input->pull( match_length ) ) )
+			end_clause()
+			next( RB_BEG )
+		}
+		token kw_else /'else'/
+		{
+			input->push( make_token( typeid<kw_else>, input->pull( match_length ) ) )
+			end_clause()
+			next( RB_BEG )
+		}
+		token kw_elsif /'elsif'/
+		{
+			input->push( make_token( typeid<kw_elsif>, input->pull( match_length ) ) )
+			end_clause()
+			next( RB_BEG )
+		}
+		token kw_ensure /'ensure'/
+		{
+			input->push( make_token( typeid<kw_ensure>, input->pull( match_length ) ) )
+			end_clause()
+			next( RB_BEG )
+		}
+		token kw_when /'when'/
+		{
+			input->push( make_token( typeid<kw_when>, input->pull( match_length ) ) )
+			end_clause()
+			next( RB_BEG )
+		}
+		token kw_in /'in'/
+		{
+			input->push( make_token( typeid<kw_in>, input->pull( match_length ) ) )
+			Frames->top->Command = 0
+			Frames->top->Pattern = 1
+			next( RB_ITEM )
+		}
+
+		token kw_return /'return'/
+		{
+			input->push( make_token( typeid<kw_return>, input->pull( match_length ) ) )
+			next( RB_MID )
+		}
+		token kw_break /'break'/
+		{
+			input->push( make_token( typeid<kw_break>, input->pull( match_length ) ) )
+			next( RB_MID )
+		}
+		token kw_next /'next'/
+		{
+			input->push( make_token( typeid<kw_next>, input->pull( match_length ) ) )
+			next( RB_MID )
+		}
+		token kw_redo /'redo'/
+		{
+			input->push( make_token( typeid<kw_redo>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+		token kw_retry /'retry'/
+		{
+			input->push( make_token( typeid<kw_retry>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+
+		token kw_yield /'yield'/
+		{
+			input->push( make_token( typeid<kw_yield>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_ARG )
+		}
+		token kw_super /'super'/
+		{
+			input->push( make_token( typeid<kw_super>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_ARG )
+		}
+
+		token kw_nil /'nil'/
+		{
+			input->push( make_token( typeid<kw_nil>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token kw_self /'self'/
+		{
+			input->push( make_token( typeid<kw_self>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token kw_true /'true'/
+		{
+			input->push( make_token( typeid<kw_true>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token kw_false /'false'/
+		{
+			input->push( make_token( typeid<kw_false>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token kw_source /'__FILE__' | '__LINE__' | '__ENCODING__'/
+		{
+			input->push( make_token( typeid<kw_source>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token kw_BEGIN /'BEGIN'/
+		{
+			input->push( make_token( typeid<kw_BEGIN>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+		token kw_END /'END'/
+		{
+			input->push( make_token( typeid<kw_END>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+
+		#
+		# Names
+		#
+
+		# A name that isn't a local variable can be a method's, with arguments
+		# after it.
+		token ident /lower_name/
+		{
+			Name: str = input->pull( match_length )
+			After: int = after_name()
+			input->push( make_token( typeid<ident>, Name ) )
+			start_expr()
+			if is_local( Name )
+				next( RB_LVAR )
+			else
+				next( After )
+		}
+		token const /upper_name/
+		{
+			After: int = after_name()
+			input->push( make_token( typeid<const>, input->pull( match_length ) ) )
+			start_expr()
+			next( After )
+		}
+
+		# A method's name that ends in ? or !.
+		token fid / any_name [?!] /
+		{
+			After: int = after_name()
+			input->push( make_token( typeid<fid>, input->pull( match_length ) ) )
+			start_expr()
+			next( After )
+		}
+
+		# In a!=b the name is a. Scan it again, without what follows it.
+		token name_then_op / any_name [?!] '=' /
+		{
+			Name: str = input->pull( match_length - 2 )
+			input->push_ignore( make_token( typeid<ws>, '' ) )
+			input->push( Name )
+		}
+
+		token ivar /ivar_name/
+		{
+			input->push( make_token( typeid<ivar>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token cvar /cvar_name/
+		{
+			input->push( make_token( typeid<cvar>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token gvar /gvar_name/
+		{
+			input->push( make_token( typeid<gvar>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+
+		# The key of a hash, a keyword argument or a keyword parameter, with its
+		# colon. Anywhere else the colon isn't part of the name, so scan the name
+		# again without it.
+		token label //
+		token label_text / any_name [?!]? ':' [^:] /
+		{
+			if is_label() {
+				Text: str = input->pull( match_length - 1 )
+				input->push( make_token( typeid<label>, Text ) )
+				start_expr()
+				next( RB_LABEL )
+			}
+			else {
+				Name: str = input->pull( match_length - 2 )
+				input->push_ignore( make_token( typeid<ws>, '' ) )
+				input->push( Name )
+			}
+		}
+
+		#
+		# Numbers
+		#
+		token integer / integer_lit /
+		{
+			input->push( make_token( typeid<integer>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token float / digits '.' digits exponent? | digits exponent /
+		{
+			input->push( make_token( typeid<float>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token rational / integer_lit 'r' | digits '.' digits 'r' /
+		{
+			input->push( make_token( typeid<rational>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+		token imaginary
+			/ ( integer_lit 'r'? | digits '.' digits ( exponent? | 'r' ) |
+				digits exponent ) 'i' /
+		{
+			input->push( make_token( typeid<imaginary>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+
+		# In 1if a the i isn't part of the number, nor is the r in 1rescue a. Scan
+		# the number again, without what follows it.
+		token number_then_if
+			/ ( integer_lit | digits '.' digits exponent? | digits exponent ) 'if' /
+		{
+			Number: str = input->pull( match_length - 2 )
+			input->push_ignore( make_token( typeid<ws>, '' ) )
+			input->push( Number )
+		}
+		token number_then_rescue
+			/ ( integer_lit | digits '.' digits exponent? | digits exponent ) 'rescue' /
+		{
+			Number: str = input->pull( match_length - 6 )
+			input->push_ignore( make_token( typeid<ws>, '' ) )
+			input->push( Number )
+		}
+
+		#
+		# Symbols
+		#
+		token symbol_name
+			/ ':' ( any_name [?!]? | ivar_name | cvar_name | gvar_name | method_op ) /
+		{
+			# In a ? 1 :b the : isn't part of a symbol.
+			if is_end() {
+				input->push( make_token( typeid<colon>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+			else {
+				Text: str = input->pull( match_length )
+				input->push( make_token( typeid<symbol_name>, Text ) )
+				start_expr()
+				next( RB_END )
+			}
+		}
+
+		# The name of a writer, as :a= is. In :a=>1, :a==b and :a=~b the = isn't
+		# part of the symbol.
+		token symbol_writer / ':' any_name '=' '=>'? /
+		{
+			if is_end() {
+				input->push( make_token( typeid<colon>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+			else {
+				# In :a==>1 it is :a= that is the key.
+				Len: int = match_length
+				if match_text.suffix( Len - 1 ) == '>'
+					Len = Len - 2
+				Text: str = input->pull( Len )
+				input->push( make_token( typeid<symbol_name>, Text ) )
+				start_expr()
+				next( RB_END )
+			}
+		}
+		token symbol_then_op / ':' any_name '=' [~>=] /
+		{
+			if is_end() {
+				input->push( make_token( typeid<colon>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+			else {
+				Text: str = input->pull( match_length - 2 )
+				input->push( make_token( typeid<symbol_name>, Text ) )
+				start_expr()
+				next( RB_END )
+			}
+		}
+
+		token symbol_quoted / ":'" ( [^'\\] | '\\' any )* "'" /
+		{
+			if is_end() {
+				input->push( make_token( typeid<colon>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+			else {
+				Text: str = input->pull( match_length )
+				input->push( make_token( typeid<symbol_name>, Text ) )
+				start_expr()
+				next( RB_END )
+			}
+		}
+
+		token dsym_begin / ':"' /
+		{
+			if is_end() {
+				input->push( make_token( typeid<colon>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+			else {
+				input->push( make_token( typeid<dsym_begin>, input->pull( match_length ) ) )
+				start_expr()
+				push_quote( '"', true, false )
+			}
+		}
+
+		#
+		# Strings. Those that can hold a #{ }, or can nest, are scanned in parts,
+		# in the regions after this one.
+		#
+		token sq_string / "'" ( [^'\\] | '\\' any )* "'" /
+		{
+			input->push( make_token( typeid<sq_string>, input->pull( match_length ) ) )
+			start_expr()
+			next( RB_END )
+		}
+
+		# A label in quotes, unless it is a string in a ? 'b': c.
+		token sq_label //
+		token sq_label_text / "'" ( [^'\\] | '\\' any )* "':" [^:] /
+		{
+			if is_label() {
+				Label: str = input->pull( match_length - 1 )
+				input->push( make_token( typeid<sq_label>, Label ) )
+				start_expr()
+				next( RB_LABEL )
+			}
+			else {
+				Text: str = input->pull( match_length - 2 )
+				input->push( make_token( typeid<sq_string>, Text ) )
+				start_expr()
+				next( RB_END )
+			}
+		}
+
+		token dq_begin /'"'/
+		{
+			input->push( make_token( typeid<dq_begin>, input->pull( match_length ) ) )
+			start_expr()
+			push_quote( '"', true, false )
+			Quotes->top->Label = is_label()
+		}
+
+		token xstring_begin /'`'/
+		{
+			input->push( make_token( typeid<xstring_begin>, input->pull( match_length ) ) )
+			start_expr()
+			push_quote( '`', true, false )
+		}
+
+		# A character: ?a. After an operand, or with more of a name after it, it
+		# is the ? of a ternary.
+		token char_text
+			/ '?' ( [^ \t\r\n\f\v\\] | [0xc0-0xff] high_byte+ | escaped_char ) /
+		{
+			if is_end() {
+				input->push( make_token( typeid<question>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+			else {
+				input->push( make_token( typeid<char_text>, input->pull( match_length ) ) )
+				start_expr()
+				next( RB_END )
+			}
+		}
+		token question_name / '?' [a-zA-Z0-9_] name_char /
+		{
+			input->push( make_token( typeid<question>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+
+		# The % literals. The letter says what it makes.
+		token pct_begin //
+		token pct_symbol_begin //
+		token pct_regexp_begin //
+		token words_begin //
+		token pct_text
+			/ '%' ( [qQwWiIxrs] [^a-zA-Z0-9 \t\r\n\f\v] | punct - '=' ) /
+		{
+			if is_beg() || is_command_arg() {
+				Kind: str = '%Q'
+				if match_length == 3
+					Kind = match_text.prefix( 2 )
+				Open: str = match_text.suffix( match_length - 1 )
+
+				Interp: bool = true
+				if Kind == '%q' || Kind == '%w' || Kind == '%i' || Kind == '%s'
+					Interp = false
+
+				Type: int = typeid<pct_begin>
+				if Kind == '%w' || Kind == '%W' || Kind == '%i' || Kind == '%I'
+					Type = typeid<words_begin>
+				elsif Kind == '%s'
+					Type = typeid<pct_symbol_begin>
+				elsif Kind == '%r'
+					Type = typeid<pct_regexp_begin>
+				elsif Kind == '%x'
+					Type = typeid<xstring_begin>
+
+				input->push( make_token( Type, input->pull( match_length ) ) )
+				start_expr()
+				push_quote( Open, Interp, Kind == '%r' )
+			}
+			else {
+				input->push( make_token( typeid<percent>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+		}
+
+		# Any other letter after a % that starts a literal is an error. No
+		# production takes this token.
+		token pct_unknown //
+		token pct_letter / '%' [a-zA-Z0-9] /
+		{
+			if is_beg() || is_command_arg()
+				input->push( make_token( typeid<pct_unknown>, input->pull( 1 ) ) )
+			else {
+				input->push( make_token( typeid<percent>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+		}
+
+		# The start of a here-document. Its body starts on the next line, so take
+		# the rest of this one off the input, parse the body, and put the rest
+		# back.
+		#
+		# The pattern goes on to the end of the input, though the action takes
+		# only the start of it. The last line can close the body without a line
+		# break after it, but the parse of the body only takes it when the input
+		# is known to end there, and that is known once a token has run into the
+		# end.
+		token heredoc_begin Body: heredoc_body //
+		token heredoc_text / heredoc_name any* /
+		{
+			if ( is_beg() && State != RB_CLASS ) || is_command_arg() {
+				parse_stop Name: heredoc_start( this input )[]
+				Text: str = Name.data
+				start_expr()
+
+				new H: ruby_heredoc()
+				H->Bol = true
+				H->Outer = Bodies->length
+				H->Id = Text.suffix( 2 )
+				if H->Id.prefix( 1 ) == '~' || H->Id.prefix( 1 ) == '-' {
+					H->Indent = true
+					H->Id = H->Id.suffix( 1 )
+				}
+
+				Quote: str = H->Id.prefix( 1 )
+				if Quote == '"' || Quote == "'" || Quote == '`' {
+					H->Id = H->Id.suffix( 1 )
+					H->Id = H->Id.prefix( H->Id.length - 1 )
+				}
+				Heredocs->push( H )
+
+				parse_stop Line: heredoc_line( this input )[]
+
+				Body: heredoc_body = nil
+				if Quote == "'" {
+					parse_stop Raw: heredoc_raw( this input )[]
+					if Raw
+						Body = cons heredoc_body [Raw]
+				}
+				else {
+					parse_stop Cooked: heredoc_cooked( this input )[]
+					if Cooked
+						Body = cons heredoc_body [Cooked]
+				}
+
+				Heredocs->pop()
+				if Line
+					input->push( $Line )
+				if Body {
+					input->push( make_token( typeid<heredoc_begin>, Text, Body ) )
+					Bodies->push_tail( Body )
+				}
+				else {
+					# There is no closing line. No production takes this token.
+					input->push( make_token( typeid<heredoc_text>, Text ) )
+				}
+				next( RB_END )
+			}
+			else {
+				input->push( make_token( typeid<lshift>, input->pull( 2 ) ) )
+				next( RB_BEG )
+			}
+		}
+
+		#
+		# Regular expressions and division
+		#
+		token re_begin //
+		token div /'/'/
+		{
+			if is_beg() {
+				input->push( make_token( typeid<re_begin>, input->pull( 1 ) ) )
+			}
+			else {
+				input->push( make_token( typeid<div>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+		}
+		token div_tight / '/' [^ \t\r\n\f\v=] /
+		{
+			if is_prefix( true ) {
+				input->push( make_token( typeid<re_begin>, input->pull( 1 ) ) )
+				start_expr()
+			}
+			else {
+				input->push( make_token( typeid<div>, input->pull( 1 ) ) )
+				next( RB_BEG )
+			}
+		}
+		token div_asgn / '/=' /
+		{
+			if is_beg() {
+				input->push( make_token( typeid<re_begin>, input->pull( 1 ) ) )
+			}
+			else {
+				input->push( make_token( typeid<op_asgn>, input->pull( 2 ) ) )
+				next( RB_BEG )
+			}
+		}
+
+		#
+		# Operators with a prefix form
+		#
+		token uplus //
+		token plus /'+'/
+		{
+			Type: int = typeid<plus>
+			if is_prefix( false )
+				Type = typeid<uplus>
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token plus_tight / '+' [^ \t\r\n\f\v=] /
+		{
+			Type: int = typeid<plus>
+			if is_prefix( true ) {
+				Type = typeid<uplus>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+
+		# The sign of a number is apart from other minus signs. It binds tighter:
+		# -2.abs is (-2).abs, but -a.abs is -(a.abs).
+		token uminus //
+		token uminus_num //
+		token minus /'-'/
+		{
+			Type: int = typeid<minus>
+			if is_prefix( false )
+				Type = typeid<uminus>
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token minus_tight / '-' [^ \t\r\n\f\v=>0-9] /
+		{
+			Type: int = typeid<minus>
+			if is_prefix( true ) {
+				Type = typeid<uminus>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token minus_num / '-' [0-9] /
+		{
+			Type: int = typeid<minus>
+			if is_prefix( true ) {
+				Type = typeid<uminus_num>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+
+		# In a method's parameters, * and & are always prefixes.
+		token star //
+		token mult /'*'/
+		{
+			Type: int = typeid<mult>
+			if is_prefix( false ) || State == RB_PARAMS
+				Type = typeid<star>
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token mult_tight / '*' [^ \t\r\n\f\v=*] /
+		{
+			Type: int = typeid<mult>
+			if is_prefix( true ) || State == RB_PARAMS {
+				Type = typeid<star>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token dstar //
+		token pow /'**'/
+		{
+			Type: int = typeid<pow>
+			if is_prefix( false ) || State == RB_PARAMS
+				Type = typeid<dstar>
+			input->push( make_token( Type, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token pow_tight / '**' [^ \t\r\n\f\v=] /
+		{
+			Type: int = typeid<pow>
+			if is_prefix( true ) || State == RB_PARAMS {
+				Type = typeid<dstar>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token amper //
+		token bitand /'&'/
+		{
+			Type: int = typeid<bitand>
+			if is_prefix( false ) || State == RB_PARAMS
+				Type = typeid<amper>
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token bitand_tight / '&' [^ \t\r\n\f\v=&.] /
+		{
+			Type: int = typeid<bitand>
+			if is_prefix( true ) || State == RB_PARAMS {
+				Type = typeid<amper>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+
+		token bang /'!'/
+		{
+			input->push( make_token( typeid<bang>, input->pull( 1 ) ) )
+			start_expr()
+			next( RB_BEG )
+		}
+		token tilde /'~'/
+		{
+			input->push( make_token( typeid<tilde>, input->pull( 1 ) ) )
+			start_expr()
+			next( RB_BEG )
+		}
+
+		# A range without a start, and the ... that stands for all arguments.
+		token bdot2 //
+		token dot2 /'..'/
+		{
+			Type: int = typeid<dot2>
+			if is_beg()
+				Type = typeid<bdot2>
+			input->push( make_token( Type, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token bdot3 //
+		token dot3 /'...'/
+		{
+			Type: int = typeid<dot3>
+			if is_beg()
+				Type = typeid<bdot3>
+			input->push( make_token( Type, input->pull( 3 ) ) )
+			next( RB_BEG )
+		}
+
+		# A :: with nothing before it names a constant at the top level.
+		token colon3 //
+		token colon2 /'::'/
+		{
+			if is_beg() || is_command_arg() {
+				input->push( make_token( typeid<colon3>, input->pull( 2 ) ) )
+				start_expr()
+				next( RB_BEG )
+			}
+			else {
+				input->push( make_token( typeid<colon2>, input->pull( 2 ) ) )
+				next( RB_BEG )
+			}
+		}
+
+		#
+		# Other operators
+		#
+		token oror /'||'/
+		{
+			input->push( make_token( typeid<oror>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token andand /'&&'/
+		{
+			input->push( make_token( typeid<andand>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token cmp /'<=>'/
+		{
+			input->push( make_token( typeid<cmp>, input->pull( 3 ) ) )
+			next( RB_BEG )
+		}
+		token eqeq /'=='/
+		{
+			input->push( make_token( typeid<eqeq>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token eqeqeq /'==='/
+		{
+			input->push( make_token( typeid<eqeqeq>, input->pull( 3 ) ) )
+			next( RB_BEG )
+		}
+		token neq /'!='/
+		{
+			input->push( make_token( typeid<neq>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token match_op /'=~'/
+		{
+			input->push( make_token( typeid<match_op>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token nmatch /'!~'/
+		{
+			input->push( make_token( typeid<nmatch>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token gt /'>'/
+		{
+			input->push( make_token( typeid<gt>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token geq /'>='/
+		{
+			input->push( make_token( typeid<geq>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token lt /'<'/
+		{
+			input->push( make_token( typeid<lt>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token leq /'<='/
+		{
+			input->push( make_token( typeid<leq>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token pipe /'|'/
+		{
+			input->push( make_token( typeid<pipe>, input->pull( 1 ) ) )
+			next( RB_ITEM )
+		}
+		token caret /'^'/
+		{
+			input->push( make_token( typeid<caret>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token lshift /'<<'/
+		{
+			input->push( make_token( typeid<lshift>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token rshift /'>>'/
+		{
+			input->push( make_token( typeid<rshift>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+		token percent /'%'/
+		{
+			input->push( make_token( typeid<percent>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token question /'?'/
+		{
+			input->push( make_token( typeid<question>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token colon /':'/
+		{
+			input->push( make_token( typeid<colon>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+
+		# The = of a method without an end: def foo() = 1. Its def has no end to
+		# close it, so close it here, but keep its parameters in scope up to the
+		# end of the statement.
+		token def_eq //
+		token eq /'='/
+		{
+			if State == RB_BODY || ( State == RB_PARAMS && Frames->top->Def ) {
+				input->push( make_token( typeid<def_eq>, input->pull( 1 ) ) )
+				Frames->pop()
+			}
+			else
+				input->push( make_token( typeid<eq>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token op_asgn
+			/ '+=' | '-=' | '*=' | '**=' | '%=' | '<<=' | '>>=' |
+				'&=' | '&&=' | '|=' | '||=' | '^=' /
+		{
+			input->push( make_token( typeid<op_asgn>, input->pull( match_length ) ) )
+			next( RB_BEG )
+		}
+		token assoc /'=>'/
+		{
+			input->push( make_token( typeid<assoc>, input->pull( 2 ) ) )
+			next( RB_ITEM )
+		}
+		token comma /','/
+		{
+			input->push( make_token( typeid<comma>, input->pull( 1 ) ) )
+			next( RB_ITEM )
+		}
+		token dot /'.'/
+		{
+			input->push( make_token( typeid<dot>, input->pull( 1 ) ) )
+			next( RB_BEG )
+		}
+		token safe_dot /'&.'/
+		{
+			input->push( make_token( typeid<safe_dot>, input->pull( 2 ) ) )
+			next( RB_BEG )
+		}
+
+		#
+		# Brackets
+		#
+
+		# foo(1) is a call. foo (1) is a command whose first argument is in
+		# parentheses: foo (1), 2 has two arguments.
+		token lparen //
+		token lparen_arg //
+		token lparen_call /'('/
+		{
+			Type: int = typeid<lparen_call>
+			Kind: int = RB_PAREN
+			if is_beg()
+				Type = typeid<lparen>
+			elsif Space && ( is_arg() || State == RB_LVAR ) {
+				Type = typeid<lparen_arg>
+				Kind = RB_ARG_PAREN
+				if State != RB_OPERAND
+					Frames->top->Command = 1
+			}
+			if State == RB_PARAMS && Frames->top->Def
+				Frames->top->Def = 2
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			push_frame( Kind )
+			next( RB_ITEM )
+		}
+		token rparen /')'/
+		{
+			input->push( make_token( typeid<rparen>, input->pull( 1 ) ) )
+			Kind: int = Frames->top->Kind
+			pop_frame()
+			if Kind == RB_ARG_PAREN
+				next( RB_ENDARG )
+			elsif Kind == RB_PAREN && Frames->top->Def == 2 {
+				Frames->top->Def = 0
+				next( RB_BODY )
+			}
+			else
+				next( RB_END )
+		}
+
+		token lbrack_index //
+		token lbrack /'['/
+		{
+			Type: int = typeid<lbrack_index>
+			if is_beg() || is_command_arg() {
+				Type = typeid<lbrack>
+				start_expr()
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			push_frame( RB_BRACK )
+			next( RB_ITEM )
+		}
+		token rbrack /']'/
+		{
+			input->push( make_token( typeid<rbrack>, input->pull( 1 ) ) )
+			pop_frame()
+			next( RB_END )
+		}
+
+		# A hash, a block, a block that goes past a command's arguments, as in
+		# foo (1) { }, and the body of a lambda.
+		token lbrace_block //
+		token lbrace_command //
+		token lbrace_lambda //
+		token lbrace /'{'/
+		{
+			Type: int = typeid<lbrace_block>
+			if Frames->top->Lambda {
+				Type = typeid<lbrace_lambda>
+				Frames->top->Lambda = 0
+			}
+			elsif is_beg()
+				Type = typeid<lbrace>
+			else {
+				if State == RB_ENDARG
+					Type = typeid<lbrace_command>
+				push_scope( true )
+			}
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			push_frame( RB_BRACE )
+			if Type == typeid<lbrace>
+				next( RB_ITEM )
+			else
+				next( RB_BEG )
+		}
+
+		# Of a #{ }, the parser takes the text of the string next.
+		token interp_end //
+		token rbrace /'}'/
+		{
+			Type: int = typeid<rbrace>
+			if Frames->top->Kind == RB_INTERP
+				Type = typeid<interp_end>
+			input->push( make_token( Type, input->pull( 1 ) ) )
+			pop_frame()
+			next( RB_END )
+		}
+
+		token arrow /'->'/
+		{
+			input->push( make_token( typeid<arrow>, input->pull( 2 ) ) )
+			start_expr()
+			Frames->top->Lambda = 1
+			push_scope( true )
+			next( RB_PARAMS )
+		}
+	end
+
+	#
+	# The name of a method in a call, after a . or ::. Keywords are names here.
+	#
+	lex
+		token call_space / ( blank | '\n' | '\\' '\r'? '\n' | line_comment )+ /
+		{
+			input->push_ignore( make_token( typeid<ws>, input->pull( match_length ) ) )
+		}
+
+		token call_ident /lower_name/
+		{
+			input->push( make_token( typeid<call_ident>, input->pull( match_length ) ) )
+			next( RB_ARG )
+		}
+		token call_const /upper_name/
+		{
+			input->push( make_token( typeid<call_const>, input->pull( match_length ) ) )
+			next( RB_ARG )
+		}
+		token call_fid / any_name [?!] /
+		{
+			input->push( make_token( typeid<call_fid>, input->pull( match_length ) ) )
+			next( RB_ARG )
+		}
+		token call_name_then_op / any_name [?!] '=' /
+		{
+			Name: str = input->pull( match_length - 2 )
+			input->push_ignore( make_token( typeid<ws>, '' ) )
+			input->push( Name )
+		}
+		token call_op /method_op/
+		{
+			input->push( make_token( typeid<call_op>, input->pull( match_length ) ) )
+			next( RB_ARG )
+		}
+
+		# These start with an operator that is a method's name, but aren't one. No
+		# production takes this token.
+		token call_not_op
+			/ '||' | '&&' | '&.' | ( '+' | '-' | '*' | '**' | '/' | '%' | '<<' | '>>' |
+				'&' | '&&' | '|' | '||' | '^' ) '=' /
+
+		# a.(1) calls a.call(1).
+		token call_lparen /'('/
+		{
+			input->push( make_token( typeid<call_lparen>, input->pull( 1 ) ) )
+			push_frame( RB_PAREN )
+			next( RB_ITEM )
+		}
+	end
+
+	# The object's name on its own.
+	rl object_name / any_name | ivar_name | cvar_name | gvar_name /
+	token object_token /object_name/
+
+	# What goes between it and the method's name.
+	rl after_object / ( blank | '\\' '\r'? '\n' )* ( '.' | '::' ) |
+			blank* line_comment? call_break '.' [^.] /
+
+	# The keywords that aren't values.
+	rl reserved_name / 'BEGIN' | 'END' | 'alias' | 'and' | 'begin' | 'break' |
+			'case' | 'class' | 'def' | 'defined?' | 'do' | 'else' | 'elsif' |
+			'end' | 'ensure' | 'for' | 'if' | 'in' | 'module' | 'next' | 'not' |
+			'or' | 'redo' | 'rescue' | 'retry' | 'return' | 'super' | 'then' |
+			'undef' | 'unless' | 'until' | 'when' | 'while' | 'yield' /
+
+	#
+	# The name of a method in a def, an alias or an undef. Keywords are names
+	# here too, and a name can end in =. What else can be there is in this
+	# region too: the parser never has to choose between two regions.
+	#
+	lex
+		token def_space / ( blank | '\n' | '\\' '\r'? '\n' | line_comment )+ /
+		{
+			input->push_ignore( make_token( typeid<ws>, input->pull( match_length ) ) )
+		}
+
+		token def_name / any_name [?!]? /
+		{
+			input->push( make_token( typeid<def_name>, input->pull( match_length ) ) )
+			next( RB_PARAMS )
+		}
+		token def_writer / any_name '=' /
+		{
+			input->push( make_token( typeid<def_name>, input->pull( match_length ) ) )
+			next( RB_PARAMS )
+		}
+		token def_name_then_op / any_name '=' [~>=] /
+		{
+			input->push( make_token( typeid<def_name>, input->pull( match_length - 2 ) ) )
+			next( RB_PARAMS )
+		}
+		token def_op /method_op/
+		{
+			input->push( make_token( typeid<def_op>, input->pull( match_length ) ) )
+			next( RB_PARAMS )
+		}
+
+		# The object of a singleton method: def self.foo. A . or :: follows it.
+		# Most keywords can't be one, and no production takes those.
+		token def_object //
+		token def_object_keyword / reserved_name after_object /
+		token def_object_text / object_name after_object /
+		{
+			parse_stop Name: object_token( this input )[]
+			input->push( make_token( typeid<def_object>, Name.data ) )
+			next( RB_END )
+		}
+
+		# An alias or undef can also name a method by a symbol, and an alias can
+		# name a global variable.
+		token def_symbol
+			/ ':' ( any_name [?!]? | ivar_name | cvar_name | gvar_name | method_op ) |
+				":'" ( [^'\\] | '\\' any )* "'" /
+		{
+			input->push( make_token( typeid<def_symbol>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+		token def_symbol_writer / ':' any_name '=' /
+		{
+			Text: str = input->pull( match_length )
+			input->push( make_token( typeid<def_symbol>, Text ) )
+			next( RB_END )
+		}
+		token def_dsym_begin / ':"' /
+		{
+			Text: str = input->pull( match_length )
+			input->push( make_token( typeid<def_dsym_begin>, Text ) )
+			push_quote( '"', true, false )
+		}
+		token def_gvar /gvar_name/
+		{
+			input->push( make_token( typeid<def_gvar>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+
+		token def_lparen /'('/
+		{
+			input->push( make_token( typeid<def_lparen>, input->pull( 1 ) ) )
+			push_frame( RB_OBJECT )
+			next( RB_BEG )
+		}
+	end
+
+	#
+	# The inside of a string in double quotes
+	#
+	lex
+		token dq_text / ( [^"\\#\n] | '\\' any )+ | '#' | '\n' /
+		{
+			Text: str = input->pull( match_length )
+			if Text == "\n" {
+				while body_waits() {
+					Body: heredoc_body = Bodies->pop_tail()
+					input->push_ignore( Body )
+				}
+			}
+			input->push( make_token( typeid<dq_text>, Text ) )
+		}
+		token dq_plain_interp /plain_interp/
+		token dq_interp /'#{'/
+		{
+			input->push( make_token( typeid<dq_interp>, input->pull( 2 ) ) )
+			push_interp()
+		}
+		token dq_end /'"'/
+		{
+			input->push( make_token( typeid<dq_end>, input->pull( 1 ) ) )
+			Quotes->pop()
+			next( RB_END )
+		}
+
+		# The end of a label, unless it is the end of a string in a ? "b": c.
+		token dq_label_end //
+		token dq_label_text / '":' [^:] /
+		{
+			if Quotes->top->Label {
+				input->push( make_token( typeid<dq_label_end>, input->pull( 2 ) ) )
+				next( RB_LABEL )
+			}
+			else {
+				input->push( make_token( typeid<dq_end>, input->pull( 1 ) ) )
+				next( RB_END )
+			}
+			Quotes->pop()
+		}
+	end
+
+	#
+	# The inside of a regular expression in slashes
+	#
+	lex
+		token re_text / ( [^/\\#] | '\\' any )+ | '#' /
+		token re_plain_interp /plain_interp/
+		token re_interp /'#{'/
+		{
+			input->push( make_token( typeid<re_interp>, input->pull( 2 ) ) )
+			push_interp()
+		}
+		token re_end / '/' [imxounse]* /
+		{
+			input->push( make_token( typeid<re_end>, input->pull( match_length ) ) )
+			next( RB_END )
+		}
+	end
+
+	#
+	# The inside of a % literal, other than a list of words, and of a string in
+	# backticks. The closing character is known only when the literal starts, so
+	# each character that could be one is looked at on its own.
+	#
+	lex
+		token pct_part_text / ( [a-zA-Z0-9_ \t] | high_byte )+ | '\\' any /
+		token pct_end //
+		token pct_char / ( any - ( [a-zA-Z0-9_ \t\\] | high_byte ) ) [a-z]* /
+		{
+			Char: str = match_text.prefix( 1 )
+			if Char == Quotes->top->Close && Quotes->top->Nest == 0 {
+				Len: int = 1
+				if Quotes->top->Regexp
+					Len = match_length
+				input->push( make_token( typeid<pct_end>, input->pull( Len ) ) )
+				Quotes->pop()
+				next( RB_END )
+			}
+			else {
+				if Char == Quotes->top->Open
+					Quotes->top->Nest = Quotes->top->Nest + 1
+				elsif Char == Quotes->top->Close
+					Quotes->top->Nest = Quotes->top->Nest - 1
+
+				Text: str = input->pull( match_length )
+				if Char == "\n" {
+					while body_waits() {
+						Body: heredoc_body = Bodies->pop_tail()
+						input->push_ignore( Body )
+					}
+				}
+				input->push( make_token( typeid<pct_part_text>, Text ) )
+			}
+		}
+		token pct_plain_interp /plain_interp/
+		{
+			if Quotes->top->Interp
+				input->push( make_token( typeid<pct_plain_interp>, input->pull( match_length ) ) )
+			else
+				input->push( make_token( typeid<pct_part_text>, input->pull( 1 ) ) )
+		}
+		token pct_interp /'#{'/
+		{
+			if Quotes->top->Interp {
+				input->push( make_token( typeid<pct_interp>, input->pull( 2 ) ) )
+				push_interp()
+			}
+			else
+				input->push( make_token( typeid<pct_part_text>, input->pull( 1 ) ) )
+		}
+	end
+
+	#
+	# The inside of a list of words: %w[ ] and its kin
+	#
+	lex
+		token word_space / [ \t\r\n\f\v]+ /
+		token word_text / ( [a-zA-Z0-9_] | high_byte )+ | '\\' any /
+		token words_end //
+		token word_char / any - ( [a-zA-Z0-9_ \t\r\n\f\v\\] | high_byte ) /
+		{
+			if match_text == Quotes->top->Close && Quotes->top->Nest == 0 {
+				input->push( make_token( typeid<words_end>, input->pull( 1 ) ) )
+				Quotes->pop()
+				next( RB_END )
+			}
+			else {
+				if match_text == Quotes->top->Open
+					Quotes->top->Nest = Quotes->top->Nest + 1
+				elsif match_text == Quotes->top->Close
+					Quotes->top->Nest = Quotes->top->Nest - 1
+				input->push( make_token( typeid<word_text>, input->pull( 1 ) ) )
+			}
+		}
+		token word_plain_interp /plain_interp/
+		{
+			if Quotes->top->Interp
+				input->push( make_token( typeid<word_plain_interp>, input->pull( match_length ) ) )
+			else
+				input->push( make_token( typeid<word_text>, input->pull( 1 ) ) )
+		}
+		token word_interp /'#{'/
+		{
+			if Quotes->top->Interp {
+				input->push( make_token( typeid<word_interp>, input->pull( 2 ) ) )
+				push_interp()
+			}
+			else
+				input->push( make_token( typeid<word_text>, input->pull( 1 ) ) )
+		}
+	end
+
+	#
+	# The body of a here-document
+	#
+
+	# The << and the name.
+	token heredoc_start /heredoc_name/
+
+	# The rest of the line that starts it.
+	token heredoc_line / [^\n]* '\n' /
+
+	# Is the line the one that closes the here-document?
+	bool closes_heredoc( Line: str )
+	{
+		H: ruby_heredoc = Heredocs->top
+		if !H->Bol || Line.length < H->Id.length
+			return false
+
+		Start: int = 0
+		if H->Indent {
+			while Start < Line.length && is_blank( Line, Start )
+				Start = Start + 1
+		}
+
+		Rest: str = Line.suffix( Start )
+		if Rest == H->Id || Rest == H->Id + "\n" || Rest == H->Id + "\r\n"
+			return true
+		return false
+	}
+
+	lex
+		# A line, or the part of one up to an interpolation.
+		token heredoc_text_line / [^\\#\n]* '\n' | [^\\#\n]+ | '\\' any | '#' /
+		{
+			Text: str = input->pull( match_length )
+			if closes_heredoc( Text )
+				input->push( make_token( typeid<heredoc_end>, Text ) )
+			else {
+				Heredocs->top->Bol = false
+				if Text.suffix( Text.length - 1 ) == "\n" && Text.prefix( 1 ) != '\\'
+					Heredocs->top->Bol = true
+				while Heredocs->top->Bol && body_waits() {
+					Body: heredoc_body = Bodies->pop_tail()
+					input->push_ignore( Body )
+				}
+				input->push( make_token( typeid<heredoc_text_line>, Text ) )
+			}
+		}
+		token heredoc_end //
+		token heredoc_plain_interp /plain_interp/
+		{
+			Text: str = input->pull( match_length )
+			input->push( make_token( typeid<heredoc_plain_interp>, Text ) )
+			Heredocs->top->Bol = false
+		}
+		token heredoc_interp /'#{'/
+		{
+			input->push( make_token( typeid<heredoc_interp>, input->pull( 2 ) ) )
+			Heredocs->top->Bol = false
+			push_interp()
+		}
+	end
+
+	# With its name in single quotes, a here-document has no interpolation and
+	# no escapes.
+	lex
+		token heredoc_raw_line / [^\n]* '\n' | [^\n]+ /
+		{
+			Text: str = input->pull( match_length )
+			if closes_heredoc( Text )
+				input->push( make_token( typeid<heredoc_raw_end>, Text ) )
+			else
+				input->push( make_token( typeid<heredoc_raw_line>, Text ) )
+		}
+		token heredoc_raw_end //
+	end
+
+	def heredoc_part
+		[heredoc_text_line]
+	|	[heredoc_plain_interp]
+	|	[heredoc_interp compstmt interp_end]
+
+	def heredoc_cooked
+		[heredoc_part* heredoc_end]
+
+	def heredoc_raw
+		[heredoc_raw_line* heredoc_raw_end]
+
+	def heredoc_body
+		[heredoc_cooked]
+	|	[heredoc_raw]
+
+	#
+	# Programs and statements
+	#
+	def program
+		[leader? top_stmts opt_terms data_section?]
+
+	def top_stmts
+		[top_stmts terms top_stmt]
+	|	[top_stmt]
+	|	[]
+
+	# Nothing before a statement at the top level can change once it is read.
+	def top_stmt
+		[stmt] commit
+
+	def compstmt
+		[stmts opt_terms]
+
+	def stmts
+		[stmts terms stmt]
+	|	[stmt]
+	|	[]
+
+	def term
+		[nl]
+	|	[semi]
+
+	def terms
+		[terms term]
+	|	[term]
+
+	def opt_terms
+		[terms]
+	|	[]
+
+	def stmt
+		[kw_alias New: alias_name Old: method_ref]   :Alias
+	|	[kw_alias NewVar: alias_gvar OldVar: def_gvar] :AliasGlobal
+	|	[kw_undef undef_list]                        :Undef
+	|	[Body: stmt mod_if Cond: expr]               :IfMod
+	|	[Body: stmt mod_unless Cond: expr]           :UnlessMod
+	|	[Body: stmt mod_while Cond: expr]            :WhileMod
+	|	[Body: stmt mod_until Cond: expr]            :UntilMod
+	|	[Body: stmt mod_rescue Rescue: stmt]         :RescueMod
+	|	[kw_BEGIN lbrace_block compstmt rbrace]      :BeginBlock
+	|	[kw_END lbrace_block compstmt rbrace]        :EndBlock
+	|	[mlhs eq command_call]                       :MultiCommand
+	|	[mlhs eq multi_value]                        :Multi
+	|	[mlhs eq multi_value mod_rescue Rescue: stmt] :MultiRescue
+	|	[lhs eq value_list]                          :AssignList
+	|	[command_asgn]                               :CommandAssign
+	|	[expr]                                       :Expr
+
+	# An assignment whose value is a command: a = foo 1
+	def command_asgn
+		[lhs eq command_call]
+	|	[lhs eq command_call mod_rescue stmt]
+	|	[lhs eq command_asgn]
+	|	[lhs op_asgn command_call]
+	|	[lhs op_asgn command_call mod_rescue stmt]
+	|	[lhs op_asgn command_asgn]
+	|	[def_head def_params? def_eq command]
+	|	[def_head def_params? def_eq command mod_rescue arg]
+
+	def expr
+		[command_call]                               :Command
+	|	[Left: expr kw_and Right: expr]              :And
+	|	[Left: expr kw_or Right: expr]               :Or
+	|	[kw_not nl? Operand: expr]                   :Not
+	|	[bang command_call]                          :NotCommand
+	|	[arg assoc p_top]                            :MatchRequired
+	|	[arg kw_in p_top]                            :MatchPredicate
+	|	[arg]                                        :Arg
+
+	# The first name of an alias. It is apart from the second, a method_ref,
+	# since the name after it is scanned in the region for names, and what
+	# follows the second in the main one.
+	def alias_name
+		[def_name]
+	|	[def_op]
+	|	[def_symbol]
+	|	[def_dsym_begin dq_part* dq_end]
+
+	def alias_gvar
+		[def_gvar]
+
+	def method_ref
+		[def_name]
+	|	[def_op]
+	|	[def_symbol]
+	|	[def_dsym_begin dq_part* dq_end]
+
+	def undef_list
+		[undef_list comma method_ref]
+	|	[method_ref]
+
+	#
+	# Assignment
+	#
+	def lhs
+		[ident]
+		{
+			declare( $r1 )
+		}
+	|	[const]
+	|	[ivar]
+	|	[cvar]
+	|	[gvar]
+	|	[primary lbrack_index index_args? rbrack]
+	|	[primary call_dot call_ident]
+	|	[primary call_dot call_const]
+	|	[primary colon2 call_ident]
+	|	[primary colon2 call_const]
+	|	[colon3 const]
+
+	# More than one target: a, (b, *c) = 1, [2, 3]
+	def mlhs
+		[mlhs_item comma]
+	|	[mlhs_item comma mlhs_list comma?]
+	|	[mlhs_splat]
+	|	[mlhs_splat comma mlhs_list]
+	|	[lparen mlhs rparen]
+
+	def mlhs_list
+		[mlhs_list comma mlhs_elem]
+	|	[mlhs_elem]
+
+	def mlhs_elem
+		[mlhs_item]
+	|	[mlhs_splat]
+
+	def mlhs_splat
+		[star mlhs_target]
+	|	[star]
+
+	def mlhs_item
+		[mlhs_target]
+	|	[lparen mlhs rparen]
+
+	# The same as an lhs. Apart from it, the parser can tell the two by what
+	# follows: a comma or an =.
+	def mlhs_target
+		[ident]
+		{
+			declare( $r1 )
+		}
+	|	[const]
+	|	[ivar]
+	|	[cvar]
+	|	[gvar]
+	|	[primary lbrack_index index_args? rbrack]
+	|	[primary call_dot call_ident]
+	|	[primary call_dot call_const]
+	|	[primary colon2 call_ident]
+	|	[primary colon2 call_const]
+	|	[colon3 const]
+
+	def value_item
+		[arg]
+	|	[star arg]
+
+	def values
+		[values comma value_item]
+	|	[value_item]
+
+	# Values that make an array: 1, 2 or *a
+	def value_list
+		[value_item comma values]
+	|	[star arg]
+
+	def multi_value
+		[value_list]
+	|	[arg]
+
+	#
+	# Commands: calls with arguments but without parentheses
+	#
+	def command_call
+		[command]
+	|	[block_call]
+	|	[block_call call_dot method_name call_args]
+	|	[block_call colon2 method_name call_args]
+
+	def command
+		[Name: fcall Args: call_args command_block?]                    :Call
+	|	[Recv: primary call_dot Method: method_name Args: call_args command_block?]
+																		:MethodCall
+	|	[Recv: primary colon2 Method: method_name Args: call_args command_block?]
+																		:ScopeCall
+	|	[kw_super Args: call_args]                                      :Super
+	|	[kw_yield Args: call_args]                                      :Yield
+	|	[kw_return Args: call_args]                                     :Return
+	|	[kw_break Args: call_args]                                      :Break
+	|	[kw_next Args: call_args]                                       :Next
+
+	# The { } block of foo (1) { }
+	def command_block
+		[lbrace_command block_params? compstmt rbrace]
+
+	# A command with a do block, and calls on what it gives.
+	def block_call
+		[command do_command block_params? bodystmt kw_end]
+	|	[block_call call_dot method_name paren_args? block?]
+	|	[block_call colon2 method_name paren_args? block?]
+	|	[block_call call_dot method_name call_args
+			do_command block_params? bodystmt kw_end]
+
+	# The name of a method called without an object.
+	def fcall
+		[ident]
+	|	[const]
+	|	[fid]
+
+	def method_name
+		[call_ident]
+	|	[call_const]
+	|	[call_fid]
+	|	[call_op]
+
+	def call_dot
+		[dot]
+	|	[safe_dot]
+
+	#
+	# Arguments
+	#
+	def paren_args
+		[lparen_call rparen]
+	|	[lparen_call call_args rparen]
+	|	[lparen_call arg_list comma rparen]
+
+	def call_args
+		[command]
+	|	[arg_list]
+
+	def arg_list
+		[arg_list comma call_arg]
+	|	[call_arg]
+
+	def call_arg
+		[arg]                                        :Arg
+	|	[star arg]                                   :Splat
+	|	[star]                                       :SplatAll
+	|	[Key: arg assoc Value: arg]                  :Assoc
+	|	[label Value: arg]                           :Label
+	|	[label]                                      :LabelOnly
+	|	[string_label Value: arg]                    :StringLabel
+	|	[dstar arg]                                  :DoubleSplat
+	|	[dstar]                                      :DoubleSplatAll
+	|	[amper arg]                                  :Block
+	|	[amper]                                      :BlockAll
+	|	[bdot3]                                      :Forward
+
+	def index_args
+		[command]
+	|	[arg_list comma?]
+
+	#
+	# Expressions
+	#
+	def arg
+		[lhs eq Value: arg]                          :Assign
+	|	[lhs eq Value: arg mod_rescue Rescue: arg]   :AssignRescue
+	|	[lhs op_asgn Value: arg]                     :OpAssign
+	|	[lhs op_asgn Value: arg mod_rescue Rescue: arg] :OpAssignRescue
+	|	[Cond: arg question True: arg nl? colon False: arg] :Ternary
+	|	[Left: arg dot2 Right: arg]                  :Range
+	|	[Left: arg dot3 Right: arg]                  :RangeExcl
+	|	[Left: arg dot2]                             :RangeEndless
+	|	[Left: arg dot3]                             :RangeExclEndless
+	|	[bdot2 Right: arg]                           :RangeBeginless
+	|	[bdot3 Right: arg]                           :RangeExclBeginless
+	|	[Left: arg oror Right: arg]                  :OrOr
+	|	[Left: arg andand Right: arg]                :AndAnd
+	|	[Left: arg cmp Right: arg]                   :Cmp
+	|	[Left: arg eqeq Right: arg]                  :Eq
+	|	[Left: arg eqeqeq Right: arg]                :CaseEq
+	|	[Left: arg neq Right: arg]                   :Neq
+	|	[Left: arg match_op Right: arg]              :Match
+	|	[Left: arg nmatch Right: arg]                :NotMatch
+	|	[Left: arg gt Right: arg]                    :Gt
+	|	[Left: arg geq Right: arg]                   :Geq
+	|	[Left: arg lt Right: arg]                    :Lt
+	|	[Left: arg leq Right: arg]                   :Leq
+	|	[Left: arg pipe Right: arg]                  :BitOr
+	|	[Left: arg caret Right: arg]                 :BitXor
+	|	[Left: arg bitand Right: arg]                :BitAnd
+	|	[Left: arg lshift Right: arg]                :Lshift
+	|	[Left: arg rshift Right: arg]                :Rshift
+	|	[Left: arg plus Right: arg]                  :Plus
+	|	[Left: arg minus Right: arg]                 :Minus
+	|	[Left: arg mult Right: arg]                  :Mult
+	|	[Left: arg div Right: arg]                   :Div
+	|	[Left: arg percent Right: arg]               :Mod
+	|	[Left: arg pow Right: arg]                   :Pow
+	|	[uminus_num number pow Right: arg]           :MinusPow
+	|	[uminus Operand: arg]                        :Minus1
+	|	[uplus Operand: arg]                         :Plus1
+	|	[bang Operand: arg]                          :Bang
+	|	[tilde Operand: arg]                         :Tilde
+	|	[kw_defined nl? Operand: arg]                :Defined
+	|	[def_head def_params? def_eq Body: arg]      :EndlessDef
+	|	[def_head def_params? def_eq Body: arg mod_rescue Rescue: arg]
+													 :EndlessDefRescue
+	|	[primary]                                    :Primary
+
+	def primary
+		[simple_literal]                             :Literal
+	|	[string]                                     :String
+	|	[xstring]                                    :Xstring
+	|	[regexp]                                     :Regexp
+	|	[words]                                      :Words
+	|	[variable]                                   :Variable
+	|	[fid]                                        :Fid
+	|	[array]                                      :Array
+	|	[hash]                                       :Hash
+	|	[lparen compstmt rparen]                     :Paren
+	|	[lparen_arg compstmt rparen]                 :ArgParen
+	|	[colon3 const]                               :TopConst
+	|	[Recv: primary colon2 Const: call_const]     :ScopeConst
+	|	[method_call]                                :MethodCall
+	|	[method_call block]                          :MethodCallBlock
+	|	[fcall block]                                :FcallBlock
+	|	[lambda]                                     :Lambda
+	|	[kw_yield paren_args]                        :YieldArgs
+	|	[kw_yield]                                   :Yield
+	|	[kw_defined nl? lparen_call expr rparen]     :Defined
+	|	[kw_not lparen_call expr rparen]             :Not
+	|	[kw_not lparen_call rparen]                  :NotNil
+	|	[kw_begin bodystmt kw_end]                   :Begin
+	|	[if_stmt]                                    :If
+	|	[unless_stmt]                                :Unless
+	|	[while_stmt]                                 :While
+	|	[for_stmt]                                   :For
+	|	[case_stmt]                                  :Case
+	|	[class_def]                                  :Class
+	|	[module_def]                                 :Module
+	|	[method_def]                                 :Def
+	|	[kw_return]                                  :Return
+	|	[kw_break]                                   :Break
+	|	[kw_next]                                    :Next
+	|	[kw_redo]                                    :Redo
+	|	[kw_retry]                                   :Retry
+
+	def method_call
+		[Name: fcall Args: paren_args]                                :Call
+	|	[Recv: primary call_dot Method: method_name Args: paren_args] :MethodCall
+	|	[Recv: primary call_dot Method: method_name]                  :MethodBare
+	|	[Recv: primary colon2 Method: method_name Args: paren_args]   :ScopeCall
+	|	[Recv: primary colon2 call_ident]                             :ScopeIdent
+	|	[Recv: primary colon2 call_fid]                               :ScopeFid
+	|	[Recv: primary colon2 call_op]                                :ScopeOp
+	|	[Recv: primary colon2 call_const block]                       :ScopeBlock
+	|	[Recv: primary call_dot call_lparen List: call_list? rparen]  :DotCall
+	|	[Recv: primary colon2 call_lparen List: call_list? rparen]    :ScopeDotCall
+	|	[Recv: primary lbrack_index Index: index_args? rbrack]        :Index
+	|	[kw_super Args: paren_args]                                   :SuperArgs
+	|	[kw_super]                                                    :Super
+
+	def call_list
+		[call_args]
+	|	[arg_list comma]
+
+	# A block that belongs to the call just before it.
+	def block
+		[lbrace_block block_params? compstmt rbrace] :Brace
+	|	[kw_do block_params? bodystmt kw_end]        :Do
+
+	#
+	# Variables and literals
+	#
+	def variable
+		[ident]
+	|	[const]
+	|	[ivar]
+	|	[cvar]
+	|	[gvar]
+	|	[keyword_value]
+
+	def keyword_value
+		[kw_nil]
+	|	[kw_self]
+	|	[kw_true]
+	|	[kw_false]
+	|	[kw_source]
+
+	def simple_literal
+		[number]
+	|	[uminus_num number]
+	|	[symbol]
+
+	def number
+		[integer]
+	|	[float]
+	|	[rational]
+	|	[imaginary]
+
+	def symbol
+		[symbol_name]
+	|	[dsym_begin dq_part* dq_end]
+	|	[pct_symbol_begin pct_part* pct_end]
+
+	# Strings side by side are one string.
+	def string
+		[string string_lit]
+	|	[string_lit]
+
+	def string_lit
+		[sq_string]
+	|	[dq_begin dq_part* dq_end]
+	|	[pct_begin pct_part* pct_end]
+	|	[char_text]
+	|	[heredoc_begin]
+
+	def dq_part
+		[dq_text]
+	|	[dq_plain_interp]
+	|	[dq_interp compstmt interp_end]
+
+	def pct_part
+		[pct_part_text]
+	|	[pct_plain_interp]
+	|	[pct_interp compstmt interp_end]
+
+	def xstring
+		[xstring_begin pct_part* pct_end]
+
+	def regexp
+		[re_begin re_part* re_end]
+	|	[pct_regexp_begin pct_part* pct_end]
+
+	def re_part
+		[re_text]
+	|	[re_plain_interp]
+	|	[re_interp compstmt interp_end]
+
+	def words
+		[words_begin word_space? words_end]
+	|	[words_begin word_space? word_list word_space? words_end]
+
+	def word_list
+		[word]
+	|	[word_list word_space word]
+
+	def word
+		[word_part+]
+
+	def word_part
+		[word_text]
+	|	[word_plain_interp]
+	|	[word_interp compstmt interp_end]
+
+	def array
+		[lbrack rbrack]
+	|	[lbrack arg_list comma? rbrack]
+
+	def hash
+		[lbrace rbrace]
+	|	[lbrace hash_list comma? rbrace]
+
+	def hash_list
+		[hash_list comma hash_item]
+	|	[hash_item]
+
+	def hash_item
+		[Key: arg assoc Value: arg]                  :Assoc
+	|	[label Value: arg]                           :Label
+	|	[label]                                      :LabelOnly
+	|	[string_label Value: arg]                    :StringLabel
+	|	[dstar arg]                                  :DoubleSplat
+	|	[dstar]                                      :DoubleSplatAll
+
+	# A label in quotes: { "a b": 1 }
+	def string_label
+		[sq_label]
+	|	[dq_begin dq_part* dq_label_end]
+
+	#
+	# Lambdas
+	#
+	def lambda
+		[arrow lambda_params lambda_body]
+
+	def lambda_params
+		[lparen_call param_list? block_locals? rparen]
+	|	[param_list block_locals?]
+	|	[]
+
+	def lambda_body
+		[lbrace_lambda compstmt rbrace]
+	|	[do_lambda bodystmt kw_end]
+
+	#
+	# Control flow
+	#
+	def then
+		[term]
+	|	[kw_then]
+	|	[term kw_then]
+
+	def if_stmt
+		[kw_if Cond: expr then compstmt elsif_part* else_part? kw_end]
+
+	def elsif_part
+		[kw_elsif Cond: expr then compstmt]
+
+	def else_part
+		[kw_else compstmt]
+
+	def unless_stmt
+		[kw_unless Cond: expr then compstmt else_part? kw_end]
+
+	def while_stmt
+		[kw_while Cond: expr loop_do compstmt kw_end]
+	|	[kw_until Cond: expr loop_do compstmt kw_end]
+
+	def for_stmt
+		[kw_for for_var kw_in In: expr loop_do compstmt kw_end]
+
+	def for_var
+		[lhs]
+	|	[mlhs]
+
+	def loop_do
+		[term]
+	|	[do_loop]
+
+	def case_stmt
+		[kw_case expr opt_terms when_part+ else_part? kw_end]  :When
+	|	[kw_case opt_terms when_part+ else_part? kw_end]       :WhenTrue
+	|	[kw_case expr opt_terms in_part+ else_part? kw_end]    :In
+
+	def when_part
+		[kw_when values then compstmt]
+
+	def in_part
+		[kw_in p_top p_guard? then compstmt]
+
+	def p_guard
+		[mod_if expr]
+	|	[mod_unless expr]
+
+	#
+	# Bodies with rescue
+	#
+	def bodystmt
+		[compstmt rescue_part* else_part? ensure_part?]
+
+	def rescue_part
+		[kw_rescue values? rescue_var? then compstmt]
+
+	def rescue_var
+		[assoc lhs]
+
+	def ensure_part
+		[kw_ensure compstmt]
+
+	#
+	# Classes, modules and methods
+	#
+	def class_def
+		[kw_class Name: class_name superclass? bodystmt kw_end]  :Class
+	|	[kw_class lshift Object: expr term bodystmt kw_end]      :Singleton
+
+	def class_name
+		[const]
+	|	[colon3 const]
+	|	[primary colon2 call_const]
+
+	def superclass
+		[lt expr term]
+
+	def module_def
+		[kw_module Name: class_name bodystmt kw_end]
+
+	def method_def
+		[def_head Params: def_params bodystmt kw_end]
+	|	[def_head Bare: param_list? term bodystmt kw_end]
+
+	def def_head
+		[kw_def Name: def_method_name]
+	|	[kw_def def_object dot Name: def_method_name]
+	|	[kw_def def_object colon2 Name: def_method_name]
+	|	[kw_def def_lparen expr rparen dot Name: def_method_name]
+
+	def def_method_name
+		[def_name]
+	|	[def_op]
+
+	def def_params
+		[lparen_call param_list? rparen]
+
+	#
+	# Parameters
+	#
+	def param_list
+		[param_list comma param]
+	|	[param]
+
+	def param
+		[param_name]                                 :Required
+	|	[param_name eq arg]                          :Optional
+	|	[lparen param_group rparen]                  :Group
+	|	[param_label]                                :Keyword
+	|	[param_label arg]                            :KeywordOptional
+	|	[star param_name]                            :Rest
+	|	[star]                                       :RestAll
+	|	[dstar param_name]                           :KeywordRest
+	|	[dstar]                                      :KeywordRestAll
+	|	[dstar kw_nil]                               :NoKeywords
+	|	[amper param_name]                           :Block
+	|	[amper]                                      :BlockAll
+	|	[bdot3]                                      :Forward
+
+	def param_name
+		[ident]
+		{
+			declare( $r1 )
+		}
+
+	def param_label
+		[label]
+		{
+			declare( label_name( $r1 ) )
+		}
+
+	# A parameter that takes an array apart: |a, (b, *c)|
+	def param_group
+		[param_group comma param_part]
+	|	[param_part]
+
+	def param_part
+		[param_name]
+	|	[star param_name]
+	|	[star]
+	|	[lparen param_group rparen]
+
+	def block_params
+		[pipe block_param_list comma? nl? block_locals? pipe]
+	|	[pipe nl? block_locals? pipe]
+	|	[oror]
+
+	def block_param_list
+		[block_param_list comma block_param]
+	|	[block_param]
+
+	# A default is a primary here, since a | ends the parameters.
+	def block_param
+		[param_name]                                 :Required
+	|	[param_name eq primary]                      :Optional
+	|	[lparen param_group rparen]                  :Group
+	|	[param_label]                                :Keyword
+	|	[param_label primary]                        :KeywordOptional
+	|	[star param_name]                            :Rest
+	|	[star]                                       :RestAll
+	|	[dstar param_name]                           :KeywordRest
+	|	[dstar]                                      :KeywordRestAll
+	|	[dstar kw_nil]                               :NoKeywords
+	|	[amper param_name]                           :Block
+	|	[amper]                                      :BlockAll
+
+	# Variables of the block's own: |a; b, c|
+	def block_locals
+		[semi block_local_list nl?]
+
+	def block_local_list
+		[block_local_list comma param_name]
+	|	[param_name]
+
+	#
+	# Patterns, after an in or a =>
+	#
+	def p_top
+		[p_list]
+	|	[p_list comma]
+
+	def p_list
+		[p_list comma p_item]
+	|	[p_item]
+
+	def p_item
+		[p_expr]                                     :Expr
+	|	[star param_name]                            :Rest
+	|	[star]                                       :RestAll
+	|	[label p_expr]                               :Label
+	|	[param_label]                                :LabelOnly
+	|	[string_label p_expr]                        :StringLabel
+	|	[string_label]                               :StringLabelOnly
+	|	[dstar param_name]                           :KeywordRest
+	|	[dstar kw_nil]                               :NoKeywords
+
+	def p_expr
+		[p_expr assoc param_name]                    :Capture
+	|	[p_alt]                                      :Alt
+
+	def p_alt
+		[p_alt pipe p_basic]
+	|	[p_basic]
+
+	def p_basic
+		[p_value]                                    :Value
+	|	[param_name]                                 :Variable
+	|	[p_const lparen_call p_args? rparen]         :ConstParen
+	|	[p_const lbrack_index p_args? rbrack]        :ConstBrack
+	|	[lbrack p_args? rbrack]                      :Array
+	|	[lbrace p_args? rbrace]                      :Hash
+	|	[lparen p_expr rparen]                       :Paren
+
+	def p_args
+		[p_list comma?]
+
+	def p_value
+		[p_primitive]
+	|	[p_primitive dot2 p_primitive]
+	|	[p_primitive dot3 p_primitive]
+	|	[p_primitive dot2]
+	|	[p_primitive dot3]
+	|	[bdot2 p_primitive]
+	|	[bdot3 p_primitive]
+	|	[p_const]
+	|	[caret ident]
+	|	[caret ivar]
+	|	[caret cvar]
+	|	[caret gvar]
+	|	[caret lparen expr rparen]
+
+	def p_primitive
+		[simple_literal]
+	|	[string]
+	|	[xstring]
+	|	[regexp]
+	|	[words]
+	|	[keyword_value]
+	|	[lambda]
+
+	def p_const
+		[const]
+	|	[colon3 const]
+	|	[p_const colon2 call_const]
+end
+
+# The name in a label: a in a:
+str label_name( Label: str )
+{
+	return Label.prefix( Label.length - 1 )
+}
+
+# Is the character at Pos a space or a tab?
+bool is_blank( Text: str, Pos: int )
+{
+	Rest: str = Text.suffix( Pos )
+	Char: str = Rest.prefix( 1 )
+	if Char == ' ' || Char == "\t"
+		return true
+	return false
+}
+
+# Make the context that a parse is given. A parse leaves its state in it, so
+# make one for each parse.
+ruby new_ruby()
+{
+	Ruby: ruby = new ruby()
+	Ruby->Frames = new list<ruby_frame>()
+	Ruby->Scopes = new list<ruby_scope>()
+	Ruby->Quotes = new list<ruby_quote>()
+	Ruby->Heredocs = new list<ruby_heredoc>()
+	Ruby->Bodies = new list<ruby::heredoc_body>()
+
+	new Scope: ruby_scope()
+	Scope->Vars = new map<str, int>()
+	Ruby->Scopes->push( Scope )
+
+	new Frame: ruby_frame()
+	Frame->Scopes = 1
+	Ruby->Frames->push( Frame )
+	return Ruby
+}

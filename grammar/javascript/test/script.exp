@@ -1,0 +1,17 @@
+WithStatement: with (a) b;
+  ExpressionStatement: b;
+WithStatement: with (a) { b; }
+  BlockStatement: { b; }
+    ExpressionStatement: b;
+ExpressionStatement: 010 + 08.5;
+  BinaryExpression: 010 + 08.5
+VariableDeclaration: var let;
+  VariableDeclarator: let
+ExpressionStatement: let = 1;
+  AssignmentExpression: let = 1
+ForInStatement: for (let in a);
+  EmptyStatement: ;
+VariableDeclaration: var static, package;
+  VariableDeclarator: static
+  VariableDeclarator: package
+ReturnStatement: return;

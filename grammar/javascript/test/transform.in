@@ -1,0 +1,11 @@
+// The comments and the layout stay.
+var a = 1, b
+if (a == b && a != null) debugger;
+else c = a != b // here
+
+function f(x, { y }) {
+	var z = Math.max.apply( null, x )
+	return z == y
+}
+
+async function* g() { }

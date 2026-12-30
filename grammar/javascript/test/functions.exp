@@ -1,0 +1,143 @@
+FunctionDeclaration: function a() { }
+  BlockStatement: { }
+FunctionDeclaration: function b(c, d = 1, { e, f: [g] }, ...h) { }
+  ObjectPattern: { e, f: [g] }
+    Property: e
+    Property: f: [g]
+      ArrayPattern: [g]
+  RestElement: ...h
+  BlockStatement: { }
+FunctionDeclaration: function i(j, k, ) { }
+  BlockStatement: { }
+FunctionDeclaration: async function l() { await m; }
+  BlockStatement: { await m; }
+    ExpressionStatement: await m;
+      AwaitExpression: await m
+FunctionDeclaration: function* n() { yield; yield o; yield* p; q = yield r; s(yield, yield); }
+  BlockStatement: { yield; yield o; yield* p; q = yield r; s(yield, yield); }
+    ExpressionStatement: yield;
+      YieldExpression: yield
+    ExpressionStatement: yield o;
+      YieldExpression: yield o
+    ExpressionStatement: yield* p;
+      YieldExpression: yield* p
+    ExpressionStatement: q = yield r;
+      AssignmentExpression: q = yield r
+        YieldExpression: yield r
+    ExpressionStatement: s(yield, yield);
+      CallExpression: s(yield, yield)
+        YieldExpression: yield
+        YieldExpression: yield
+FunctionDeclaration: async function* t() { yield await u; }
+  BlockStatement: { yield await u; }
+    ExpressionStatement: yield await u;
+      YieldExpression: yield await u
+        AwaitExpression: await u
+ExpressionStatement: (function () { })();
+  CallExpression: (function () { })()
+    FunctionExpression: function () { }
+      BlockStatement: { }
+ExpressionStatement: (function v() { })();
+  CallExpression: (function v() { })()
+    FunctionExpression: function v() { }
+      BlockStatement: { }
+ExpressionStatement: !function () { }();
+  UnaryExpression: !function () { }()
+    CallExpression: function () { }()
+      FunctionExpression: function () { }
+        BlockStatement: { }
+ExpressionStatement: w = async function* () { };
+  AssignmentExpression: w = async function* () { }
+    FunctionExpression: async function* () { }
+      BlockStatement: { }
+ExpressionStatement: () => a;
+  ArrowFunctionExpression: () => a
+ExpressionStatement: a => b;
+  ArrowFunctionExpression: a => b
+ExpressionStatement: (a) => b;
+  ArrowFunctionExpression: (a) => b
+ExpressionStatement: (a, b) => c;
+  ArrowFunctionExpression: (a, b) => c
+ExpressionStatement: (a, b, ) => c;
+  ArrowFunctionExpression: (a, b, ) => c
+ExpressionStatement: (a = 1, { b, c: d = 2 }, [e, , f], ...g) => h;
+  ArrowFunctionExpression: (a = 1, { b, c: d = 2 }, [e, , f], ...g) => h
+    ObjectPattern: { b, c: d = 2 }
+      Property: b
+      Property: c: d = 2
+    ArrayPattern: [e, , f]
+    RestElement: ...g
+ExpressionStatement: ({ a = 1 }) => a;
+  ArrowFunctionExpression: ({ a = 1 }) => a
+    ObjectPattern: { a = 1 }
+      Property: a = 1
+ExpressionStatement: ([a, b]) => { return a; };
+  ArrowFunctionExpression: ([a, b]) => { return a; }
+    ArrayPattern: [a, b]
+    BlockStatement: { return a; }
+      ReturnStatement: return a;
+ExpressionStatement: async () => await a;
+  ArrowFunctionExpression: async () => await a
+    AwaitExpression: await a
+ExpressionStatement: async a => a;
+  ArrowFunctionExpression: async a => a
+ExpressionStatement: async (a, b) => { };
+  ArrowFunctionExpression: async (a, b) => { }
+    BlockStatement: { }
+ExpressionStatement: a => b => c => d;
+  ArrowFunctionExpression: a => b => c => d
+    ArrowFunctionExpression: b => c => d
+      ArrowFunctionExpression: c => d
+ExpressionStatement: a => ({ });
+  ArrowFunctionExpression: a => ({ })
+    ObjectExpression: { }
+ExpressionStatement: a => ({ b }).c;
+  ArrowFunctionExpression: a => ({ b }).c
+    MemberExpression: ({ b }).c
+      ObjectExpression: { b }
+        Property: b
+ExpressionStatement: a => { };
+  ArrowFunctionExpression: a => { }
+    BlockStatement: { }
+ExpressionStatement: a => b, c;
+  SequenceExpression: a => b, c
+    ArrowFunctionExpression: a => b
+ExpressionStatement: a = b => c ? d : e;
+  AssignmentExpression: a = b => c ? d : e
+    ArrowFunctionExpression: b => c ? d : e
+      ConditionalExpression: c ? d : e
+ExpressionStatement: f(a => b, (c) => d, async e => g);
+  CallExpression: f(a => b, (c) => d, async e => g)
+    ArrowFunctionExpression: a => b
+    ArrowFunctionExpression: (c) => d
+    ArrowFunctionExpression: async e => g
+ExpressionStatement: (a);
+ExpressionStatement: (a, b);
+  SequenceExpression: a, b
+ExpressionStatement: (a = 1);
+  AssignmentExpression: a = 1
+ExpressionStatement: ({ a: 1 });
+  ObjectExpression: { a: 1 }
+    Property: a: 1
+ExpressionStatement: ([a, b]);
+  ArrayExpression: [a, b]
+ExpressionStatement: async(a);
+  CallExpression: async(a)
+ExpressionStatement: async(a, b);
+  CallExpression: async(a, b)
+ExpressionStatement: async (a = 1);
+  CallExpression: async (a = 1)
+    AssignmentExpression: a = 1
+ExpressionStatement: a ? (b) : c => d;
+  ConditionalExpression: a ? (b) : c => d
+    ArrowFunctionExpression: c => d
+ExpressionStatement: a ? (b) => c : d;
+  ConditionalExpression: a ? (b) => c : d
+    ArrowFunctionExpression: (b) => c
+ExpressionStatement: a ? (b, c) => (d) : e;
+  ConditionalExpression: a ? (b, c) => (d) : e
+    ArrowFunctionExpression: (b, c) => (d)
+ExpressionStatement: a ? b => (c) : d => e;
+  ConditionalExpression: a ? b => (c) : d => e
+    ArrowFunctionExpression: b => (c)
+    ArrowFunctionExpression: d => e

@@ -1,0 +1,78 @@
+#
+# Parses each of the snippets in snippets.txt. In front of each is a line that
+# says whether it is good, or where the error in it is:
+#
+#   === ok: DESCRIPTION
+#   === error LINE:COL: DESCRIPTION
+#
+# The newline before the next === isn't part of the snippet. The tree of a good
+# one must print as the snippet, unless there are no tokens in it. Prints the
+# ones that don't do as they should, and exits with 1 if there are any.
+#
+include 'javascript.lm'
+
+namespace snippets
+	lex
+		token good /'=== ok: ' [^\n]* '\n'/
+		token bad /'=== error ' [0-9]+ ':' [0-9]+ ': ' [^\n]* '\n'/
+		token line /[^\n]* '\n'/
+	end
+
+	def snippet
+		[good Lines: line*]
+	|	[bad Lines: line*]
+
+	def file
+		[snippet*]
+end
+
+global Failed: int = 0
+
+void fail( Head: str, What: str )
+{
+	print( Head, "    ", What, "\n" )
+	Failed = Failed + 1
+}
+
+parse File: snippets::file[ stdin ]
+if ( ! File ) {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+Count: int = 0
+for S: snippets::snippet in File {
+	Count = Count + 1
+
+	Text: str = $S.Lines
+	if ( Text.length > 0 )
+		Text = Text.prefix( Text.length - 1 )
+
+	parse P: program[ Text ]
+
+	At: str = ""
+	if ( ! P )
+		At = "at " + $error.line + ":" + $error.col
+
+	if ( S.good ) {
+		if ( ! P )
+			fail( $S.good, "error " + At )
+		elsif ( $P != "" && %P != Text )
+			fail( $S.good, "the tree prints as something else" )
+	}
+	else {
+		Head: str = $S.bad
+		Expected: str = "=== error " + $error.line + ":" + $error.col + ": "
+		if ( P )
+			fail( Head, "no error" )
+		elsif ( Head.length < Expected.length )
+			fail( Head, "error " + At )
+		elsif ( Head.prefix( Expected.length ) != Expected )
+			fail( Head, "error " + At )
+	}
+}
+
+if ( Failed > 0 ) {
+	print( Failed, " of ", Count, " failed\n" )
+	exit( 1 )
+}

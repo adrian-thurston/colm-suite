@@ -1,0 +1,158 @@
+VariableDeclaration: let { a } = b;
+  VariableDeclarator: { a } = b
+    ObjectPattern: { a }
+      Property: a
+VariableDeclaration: let { c, d: e, f = 1, g: h = 2, [i]: j, 'k': l, 3: m, ...n } = o;
+  VariableDeclarator: { c, d: e, f = 1, g: h = 2, [i]: j, 'k': l, 3: m, ...n } = o
+    ObjectPattern: { c, d: e, f = 1, g: h = 2, [i]: j, 'k': l, 3: m, ...n }
+      Property: c
+      Property: d: e
+      Property: f = 1
+      Property: g: h = 2
+      Property: [i]: j
+      Property: 'k': l
+      Property: 3: m
+      RestElement: ...n
+VariableDeclaration: let { p: { q: [r] } } = s;
+  VariableDeclarator: { p: { q: [r] } } = s
+    ObjectPattern: { p: { q: [r] } }
+      Property: p: { q: [r] }
+        ObjectPattern: { q: [r] }
+          Property: q: [r]
+            ArrayPattern: [r]
+VariableDeclaration: let [t] = u;
+  VariableDeclarator: [t] = u
+    ArrayPattern: [t]
+VariableDeclaration: let [v, , w = 1, [x], { y }, ...z] = a;
+  VariableDeclarator: [v, , w = 1, [x], { y }, ...z] = a
+    ArrayPattern: [v, , w = 1, [x], { y }, ...z]
+      ArrayPattern: [x]
+      ObjectPattern: { y }
+        Property: y
+      RestElement: ...z
+VariableDeclaration: let [, ...aa] = a;
+  VariableDeclarator: [, ...aa] = a
+    ArrayPattern: [, ...aa]
+      RestElement: ...aa
+VariableDeclaration: let [] = a, { } = b;
+  VariableDeclarator: [] = a
+    ArrayPattern: []
+  VariableDeclarator: { } = b
+    ObjectPattern: { }
+VariableDeclaration: var [bb, , ] = a;
+  VariableDeclarator: [bb, , ] = a
+    ArrayPattern: [bb, , ]
+VariableDeclaration: const cc = 1, { dd } = b, [ee] = c;
+  VariableDeclarator: cc = 1
+  VariableDeclarator: { dd } = b
+    ObjectPattern: { dd }
+      Property: dd
+  VariableDeclarator: [ee] = c
+    ArrayPattern: [ee]
+ExpressionStatement: [a, b] = [b, a];
+  AssignmentExpression: [a, b] = [b, a]
+    ArrayPattern: [a, b]
+    ArrayExpression: [b, a]
+ExpressionStatement: [a.b, c[d], , e = 1, ...f.g] = h;
+  AssignmentExpression: [a.b, c[d], , e = 1, ...f.g] = h
+    ArrayPattern: [a.b, c[d], , e = 1, ...f.g]
+      MemberExpression: a.b
+      MemberExpression: c[d]
+      RestElement: ...f.g
+        MemberExpression: f.g
+ExpressionStatement: [[a], { b }] = c;
+  AssignmentExpression: [[a], { b }] = c
+    ArrayPattern: [[a], { b }]
+      ArrayPattern: [a]
+      ObjectPattern: { b }
+        Property: b
+ExpressionStatement: [...[a]] = b;
+  AssignmentExpression: [...[a]] = b
+    ArrayPattern: [...[a]]
+      RestElement: ...[a]
+        ArrayPattern: [a]
+ExpressionStatement: ({ a } = b);
+  AssignmentExpression: { a } = b
+    ObjectPattern: { a }
+      Property: a
+ExpressionStatement: ({ a, b: c.d, e: f = 1, g = 2, [h]: i[j], ...k } = l);
+  AssignmentExpression: { a, b: c.d, e: f = 1, g = 2, [h]: i[j], ...k } = l
+    ObjectPattern: { a, b: c.d, e: f = 1, g = 2, [h]: i[j], ...k }
+      Property: a
+      Property: b: c.d
+        MemberExpression: c.d
+      Property: e: f = 1
+      Property: g = 2
+      Property: [h]: i[j]
+        MemberExpression: i[j]
+      RestElement: ...k
+ExpressionStatement: ({ a: { b }, c: [d] } = e);
+  AssignmentExpression: { a: { b }, c: [d] } = e
+    ObjectPattern: { a: { b }, c: [d] }
+      Property: a: { b }
+        ObjectPattern: { b }
+          Property: b
+      Property: c: [d]
+        ArrayPattern: [d]
+ExpressionStatement: ({ a: [b, c] = d, } = e);
+  AssignmentExpression: { a: [b, c] = d, } = e
+    ObjectPattern: { a: [b, c] = d, }
+      Property: a: [b, c] = d
+        ArrayPattern: [b, c]
+ExpressionStatement: a = [b] = c;
+  AssignmentExpression: a = [b] = c
+    AssignmentExpression: [b] = c
+      ArrayPattern: [b]
+ExpressionStatement: a = { b } = c;
+  AssignmentExpression: a = { b } = c
+    AssignmentExpression: { b } = c
+      ObjectPattern: { b }
+        Property: b
+ForOfStatement: for (const [a, b] of c);
+  VariableDeclaration: const [a, b]
+    VariableDeclarator: [a, b]
+      ArrayPattern: [a, b]
+  EmptyStatement: ;
+ForOfStatement: for (let { a, b } of c);
+  VariableDeclaration: let { a, b }
+    VariableDeclarator: { a, b }
+      ObjectPattern: { a, b }
+        Property: a
+        Property: b
+  EmptyStatement: ;
+ForOfStatement: for ([a, b] of c);
+  ArrayPattern: [a, b]
+  EmptyStatement: ;
+ForOfStatement: for ({ a, b: c.d } of e);
+  ObjectPattern: { a, b: c.d }
+    Property: a
+    Property: b: c.d
+      MemberExpression: c.d
+  EmptyStatement: ;
+ForInStatement: for (a.b in c);
+  MemberExpression: a.b
+  EmptyStatement: ;
+ForInStatement: for (var ff in b, c);
+  VariableDeclaration: var ff
+    VariableDeclarator: ff
+  SequenceExpression: b, c
+  EmptyStatement: ;
+ExpressionStatement: [a, b];
+  ArrayExpression: [a, b]
+ExpressionStatement: [a, b].c = d;
+  AssignmentExpression: [a, b].c = d
+    MemberExpression: [a, b].c
+      ArrayExpression: [a, b]
+ExpressionStatement: [a = 1, b];
+  ArrayExpression: [a = 1, b]
+    AssignmentExpression: a = 1
+ExpressionStatement: ({ a, b });
+  ObjectExpression: { a, b }
+    Property: a
+    Property: b
+ExpressionStatement: ({ a, b }).c = d;
+  AssignmentExpression: ({ a, b }).c = d
+    MemberExpression: ({ a, b }).c
+      ObjectExpression: { a, b }
+        Property: a
+        Property: b

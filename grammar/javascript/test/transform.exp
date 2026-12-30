@@ -1,0 +1,20 @@
+let a = 1, b
+if (a === b && a != null) { let e = [/a/, 1 / 2], f = x => ({ x }); throw e; }
+else c = a !== b // here
+
+function f(x, { y }) {
+	console.log( `in ${f.name}` );
+let z = Math.max( ...x )
+	return z === y
+}
+async function* g() {
+	console.log( `in ${g.name}` );
+}
+class A extends B {
+	#n = 0;
+	get n() { return this.#n; }
+}
+for (const { a, b = 1 } of new A().list) {
+	if (a) console.log(`${a} ${b}`); else continue;
+}
+12 names

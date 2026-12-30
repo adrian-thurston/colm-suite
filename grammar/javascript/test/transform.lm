@@ -1,0 +1,86 @@
+#
+# Rewrites a program, to test the grammar in patterns and constructors, whose
+# text colm parses when it compiles this:
+#
+# - var becomes let
+# - == and != become === and !==, unless a side is null
+# - f.apply( null, a ) becomes f( ...a )
+# - functions log their names
+# - a debugger statement becomes a block
+#
+include 'javascript.lm'
+
+parse P: program[ stdin ]
+
+if ( ! P ) {
+	print( error, "\n" )
+	exit( 1 )
+}
+
+for K: variable_kind in P {
+	if match K [`var]
+		K = cons variable_kind "let "
+}
+
+bool is_null( X: binary_expression )
+{
+	return $X == "null"
+}
+
+for X: binary_expression in P {
+	if match X [L: binary_expression `== R: binary_expression] {
+		if ( ! is_null( L ) && ! is_null( R ) )
+			X = cons binary_expression [L "=== " R]
+	}
+	elsif match X [L: binary_expression `!= R: binary_expression] {
+		if ( ! is_null( L ) && ! is_null( R ) )
+			X = cons binary_expression [L "!== " R]
+	}
+}
+
+# This keeps the ) of the call. The line end after it is a part of it, and can
+# be what ends the statement.
+for X: call_expression in P {
+	if match X [F: member_expression ".apply( null, " A: assignment_expression ")"] {
+		X.Callee = F
+		X.arguments.argument_list = cons argument_list ["..." A]
+	}
+}
+
+# This replaces the last }, so it puts back a line end.
+for F: function_declaration in P {
+	if match F [
+		K: function_keyword N: binding_identifier A: parameters
+		`{ B: complete_statement* `}
+	] {
+		Name: identifier = ^( N.identifier )
+		F = cons function_declaration [
+			K N A "{\n	console.log( `in ${" Name ".name}` );\n" B "}\n"
+		]
+	}
+}
+
+for S: statement in P {
+	if match S "debugger;"
+		S = cons statement
+			~{ let e = [/a/, 1 / 2], f = x => ({ x }); throw e; }
+}
+
+print( P )
+
+# The text of a constructor can be a whole program.
+Q: program = cons program
+	~class A extends B {
+	~	#n = 0;
+	~	get n() { return this.#n; }
+	~}
+	~for (const { a, b = 1 } of new A().list) {
+	~	if (a) console.log(`${a} ${b}`); else continue;
+	~}
+
+print( Q )
+
+Count: int = 0
+for I: identifier in Q
+	Count = Count + 1
+print( Count, " names\n" )

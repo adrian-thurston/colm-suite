@@ -1,0 +1,209 @@
+=== ok: an empty file
+=== ok: only blanks
+
+
+=== ok: only comments
+// a
+/* b
+*/
+=== ok: only a comment, with no newline at the end
+/* a */ // b
+=== ok: only a hashbang
+#!/usr/bin/env node
+=== ok: a statement at the end, with no semicolon or newline
+a
+=== ok: a comment after that
+a // b
+=== ok: an if at the end, with no semicolon
+if (a) b; else c
+=== ok: an if without an else at the end
+if (a) if (b) c
+=== ok: a loop at the end, with no semicolon
+for (;;) a: while (b) c
+=== ok: a return at the end
+return
+=== ok: a return with a value at the end
+return a
+=== ok: a name that starts like a keyword
+iff; newt; do_; returned; $if; in1; letter; classes
+=== ok: a keyword as a member, over two lines
+a
+.return
+.new
+=== ok: a comment between a return and the end of its line
+return /* a */
+b
+=== ok: a comment over two lines after a return
+return /* a
+*/ b
+=== ok: a comment over two lines before a (
+a /*
+*/ (b)
+=== ok: a comment that ends in stars
+/***/ a /* * / **/
+=== ok: an export at the end, with no semicolon
+export { a }
+=== ok: a namespace exported as default
+export * as default from 'a'
+=== ok: an export default of an expression
+export default (a, b)
+=== ok: an export default of an arrow
+export default async a => { }
+=== ok: a template with nothing but braces and quotes
+`{}}{"'`
+=== ok: blocks and objects in a template
+`${{}}${function () { }}${{ a: `${{}}` }}`
+=== ok: a regular expression after a )
+if (a) /b/.test(c)
+=== ok: a division after a }
+a = {} / b
+=== ok: many arrays, one in the other
+[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[a]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+=== ok: many parentheses, one in the other
+((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))
+=== ok: many functions, one in the other
+a(() => { b(() => { a(() => { b(() => { a(() => { b(() => { a(() => { b(() => {
+	a(() => { b(() => { a(() => { b(() => { a(() => { b(() => { a(() => { b(() => {
+}) }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
+=== ok: an else for each of many ifs
+if (a) if (a) if (a) if (a) if (a) if (a) if (a) if (a) if (a) if (a) if (a) if (a)
+	b
+else c
+else c
+else c
+else c
+else c
+else c
+else c
+else c
+else c
+else c
+else c
+else c
+=== ok: Windows line ends
+a
+b // c
+return
+d /* 
+*/ e
+=== ok: a byte order mark
+﻿a
+=== ok: blanks from outside ASCII
+a =　b + c
+=== error 1:3: two names on one line
+a b
+=== error 1:21: two statements on one line, after a function
+a = function () { } b
+=== error 1:11: a variable and a name on one line
+var a = 1 b
+=== error 1:10: no semicolon before the else
+if (a) b else c
+=== error 2:1: an else with no if
+a
+else b
+=== error 1:11: a comment on one line doesn't end a statement
+a /* b */ c
+=== error 1:1: a throw at the end of a line
+throw
+a
+=== error 2:3: a postfix ++ on the next line, with nothing after it
+a
+++
+=== error 2:1: no semicolon goes in in a for
+for (a; b
+) c
+=== error 1:6: a ? with no :
+a ? b;
+=== error 1:6: a comma after a ?
+a ? b, c : d
+=== error 1:7: a ( with no )
+f(a, b;
+=== error 2:3: a { with no }
+function a() {
+	b
+=== error 1:3: a } with no {
+a }
+=== error 1:9: a missing operand
+a = b + ;
+=== error 1:5: an operator in place of an operand
+a = * b
+=== error 1:5: a keyword as a name
+var class
+=== error 1:10: a keyword as a shorthand property
+a = { if }
+=== error 1:4: a - before a **
+-a ** b
+=== error 1:9: an await before a **
+await a ** b
+=== error 1:12: an arrow's block, called
+a => { } ()
+=== error 1:14: an operator after an arrow's block
+a => { } || b
+=== error 1:3: parentheses with nothing in them
+()
+=== error 1:6: a comma at the end in parentheses
+(a, )
+=== error 1:16: parameters after a rest
+function f(...a, b) { }
+=== error 1:10: elements after a rest
+let [...a, b] = c
+=== error 1:10: a pattern with no initializer
+let { a }
+=== error 1:12: an initializer in an object that isn't a pattern
+f({ a = 1 })
+=== error 1:5: two arguments with no comma
+f(a b)
+=== error 1:3: a comma with no argument
+f(, a)
+=== error 2:1: a try with nothing else
+try { }
+a
+=== error 1:5: an unended string
+a = 'b
+=== error 1:11: an unended template
+a = `b${c}
+=== error 1:5: an unended regular expression
+a = /b
+=== error 1:4: an unended comment
+a /* b
+=== error 1:2: a number with two underscores
+1__0
+=== error 3:1: a method with no body
+class A {
+	a()
+}
+=== error 1:13: two fields on one line
+class A { a b }
+=== error 1:20: a function in a class
+class A { function a() { } }
+=== error 1:13: a named import with no from
+import { a };
+=== error 1:11: two defaults in an import
+import a, b from 'c'
+=== error 1:8: an export of a name
+export a
+=== error 2:1: a hashbang that isn't at the start
+a
+#!b
+=== error 1:3: a stray character
+a @ b
+=== error 3:55: an error deep in functions
+a(() => {
+	b = { c() { return d(function () {
+		for (const e of f) { if (g) { h = [i, (j, k => { l( }) ] } }
+	}) } }
+})
+=== error 13:3: an error after a long class
+class A extends B {
+	#a = 1
+	static b = () => { }
+	constructor(c, { d, e = f }) {
+		super(c)
+		if (d) { let g; g = [e, ...this.#a] }
+		else { return }
+		const { h, i: [j] } = c, k = `${h}${j}`
+		for (const l of k) { m({ l, n: l => l }, async () => { await l }) }
+	}
+	get o() { try { return this.#a } catch { return null } finally { p() } }
+	async *q() { yield* r; let s; let t; let u; let v; let w; let x; let y; let z }
+	;) }

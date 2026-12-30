@@ -1,0 +1,415 @@
+#
+# Parses a JavaScript file from stdin, and prints the tree, which gives the file
+# back, unless there are only blanks and comments in it. With -t, prints an
+# outline of the tree instead: a line for each node, with the first line of its
+# text, indented under the node it is in.
+#
+# The outline names the nodes as ESTree does, the tree format that other
+# JavaScript parsers use. It leaves out names, numbers, strings and the like,
+# and has a RegExp for a regular expression.
+#
+include 'javascript.lm'
+
+parse P: program[ stdin ]
+
+if ( ! P ) {
+	prints( stderr, error, "\n" )
+	exit( 1 )
+}
+
+if ( argv->length == 0 || argv->head != "-t" ) {
+	print( P )
+	exit( 0 )
+}
+
+struct node
+	Kind: str
+	Text: str
+	End: int
+end
+
+# The nodes, in the order they start in, and the outer one first when two start
+# at the same place.
+global Nodes: map<int, node> = new map<int, node>()
+
+# The first token in T, or nil if there is none. As with last_token, it isn't
+# always an id.
+id first_token( T: any )
+{
+	for C: any in child( T ) {
+		Token: id = first_token( C )
+		if ( Token )
+			return Token
+	}
+
+	if ( $T == "" )
+		return nil
+	return cast<id>( T )
+}
+
+# Outer is 1 for a statement, and 0 for an expression. It puts a statement first
+# when it is an expression and nothing else.
+void add( Kind: str, T: any, Outer: int )
+{
+	First: id = first_token( T )
+	if ( First ) {
+		Last: id = last_token( T )
+
+		N: node = new node()
+		N->Kind = Kind
+		N->End = Last.pos + Last.data.length
+		Text: str = $T
+		N->Text = Text.prefix( N->End - First.pos )
+
+		Limit: int = 1000000000
+		Key: int = ( First.pos * Limit + ( Limit - N->End ) ) * 2
+		if ( ! Outer )
+			Key = Key + 1
+		Nodes->insert( Key, N )
+	}
+}
+
+void add_statements( P: program )
+{
+	for S: statement in P {
+		if match S [`;]
+			add( "EmptyStatement", S, 1 )
+
+		if ( S.simple_statement ) {
+			for T: simple_statement in child( S ) {
+				if ( T.expression_statement )
+					add( "ExpressionStatement", S, 1 )
+				if ( T.variable_declaration )
+					add( "VariableDeclaration", S, 1 )
+				if ( T.return_statement )
+					add( "ReturnStatement", S, 1 )
+				if ( T.break_statement )
+					add( "BreakStatement", S, 1 )
+				if ( T.continue_statement )
+					add( "ContinueStatement", S, 1 )
+				if ( T.throw_statement )
+					add( "ThrowStatement", S, 1 )
+				if match T [`debugger]
+					add( "DebuggerStatement", S, 1 )
+			}
+		}
+	}
+
+	for S: block in P
+		add( "BlockStatement", S, 1 )
+	for S: if_statement in P
+		add( "IfStatement", S, 1 )
+	for S: while_statement in P
+		add( "WhileStatement", S, 1 )
+	for S: do_statement in P
+		add( "DoWhileStatement", S, 1 )
+	for S: with_statement in P
+		add( "WithStatement", S, 1 )
+	for S: labeled_statement in P
+		add( "LabeledStatement", S, 1 )
+	for S: switch_statement in P
+		add( "SwitchStatement", S, 1 )
+	for S: switch_clause in P
+		add( "SwitchCase", S, 1 )
+	for S: try_statement in P
+		add( "TryStatement", S, 1 )
+	for S: catch_clause in P
+		add( "CatchClause", S, 1 )
+
+	for S: for_statement in P {
+		switch S
+		case For
+			add( "ForStatement", S, 1 )
+		case ForIn
+			add( "ForInStatement", S, 1 )
+		case ForOf
+			add( "ForOfStatement", S, 1 )
+		case ForAwait
+			add( "ForOfStatement", S, 1 )
+	}
+}
+
+void add_variables( P: program )
+{
+	for D: declarator in P
+		add( "VariableDeclarator", D, 1 )
+	for D: using_declarator in P
+		add( "VariableDeclarator", D, 1 )
+
+	for F: for_initializer in P {
+		if ( F.variable_declaration )
+			add( "VariableDeclaration", F, 1 )
+	}
+
+	for F: for_binding in P {
+		switch F
+		case Variable {
+			add( "VariableDeclaration", F, 1 )
+			add( "VariableDeclarator", F.binding, 1 )
+		}
+		case Using {
+			add( "VariableDeclaration", F, 1 )
+			add( "VariableDeclarator", F.binding_identifier, 1 )
+		}
+	}
+}
+
+void add_functions( P: program )
+{
+	for F: function_declaration in P
+		add( "FunctionDeclaration", F, 1 )
+	for F: function_expression in P
+		add( "FunctionExpression", F, 0 )
+	for F: arrow_function in P
+		add( "ArrowFunctionExpression", F, 0 )
+	for F: function_body in P
+		add( "BlockStatement", F, 1 )
+
+	for C: class_declaration in P
+		add( "ClassDeclaration", C, 1 )
+	for C: class_expression in P
+		add( "ClassExpression", C, 0 )
+	for C: class_body in P
+		add( "ClassBody", C, 1 )
+	for C: class_element in P {
+		if ( C.static_block )
+			add( "StaticBlock", C, 1 )
+		if ( C.class_member ) {
+			for M: class_member in child( C ) {
+				if ( M.method_definition )
+					add( "MethodDefinition", C, 1 )
+				else
+					add( "PropertyDefinition", C, 1 )
+			}
+		}
+	}
+}
+
+# Whole is D with its semicolon, if it has one.
+void add_module_declaration( D: module_declaration, Whole: any )
+{
+	if ( D.import_declaration )
+		add( "ImportDeclaration", Whole, 1 )
+
+	for E: export_declaration in child( D ) {
+		switch E
+		case All
+			add( "ExportAllDeclaration", Whole, 1 )
+		case AllAs
+			add( "ExportAllDeclaration", Whole, 1 )
+		case Default
+			add( "ExportDefaultDeclaration", Whole, 1 )
+		default
+			add( "ExportNamedDeclaration", Whole, 1 )
+		if ( E.variable_declaration )
+			add( "VariableDeclaration", E.variable_declaration, 1 )
+	}
+}
+
+void add_modules( P: program )
+{
+	for C: complete_declaration in P
+		add_module_declaration( C.module_declaration, C )
+	for I: open_item in P {
+		if ( I.module_declaration )
+			add_module_declaration( I.module_declaration, I )
+	}
+
+	for E: export_definition in P {
+		switch E
+		case DefaultFunction
+			add( "ExportDefaultDeclaration", E, 1 )
+		case DefaultClass
+			add( "ExportDefaultDeclaration", E, 1 )
+		default
+			add( "ExportNamedDeclaration", E, 1 )
+	}
+}
+
+void add_patterns( P: program )
+{
+	for X: binding_property in P
+		add( "Property", X, 0 )
+	for X: target_property in P
+		add( "Property", X, 0 )
+	for X: rest_binding in P
+		add( "RestElement", X, 0 )
+	for X: rest_target in P
+		add( "RestElement", X, 0 )
+	for X: object_binding_pattern in P
+		add( "ObjectPattern", X, 0 )
+	for X: array_binding_pattern in P
+		add( "ArrayPattern", X, 0 )
+	for X: object_assignment_pattern in P
+		add( "ObjectPattern", X, 0 )
+	for X: array_assignment_pattern in P
+		add( "ArrayPattern", X, 0 )
+}
+
+void add_literals( P: program )
+{
+	for X: regex in P
+		add( "RegExp", X, 0 )
+	for X: template in P
+		add( "TemplateLiteral", X, 0 )
+	for X: array_literal in P
+		add( "ArrayExpression", X, 0 )
+	for X: object_literal in P
+		add( "ObjectExpression", X, 0 )
+	for X: spread_element in P
+		add( "SpreadElement", X, 0 )
+	for X: property_definition in P {
+		if ( ! X.spread_element )
+			add( "Property", X, 0 )
+	}
+}
+
+void add_operators( P: program )
+{
+	for X: binary_expression in P {
+		switch X
+		case Or
+			add( "LogicalExpression", X, 0 )
+		case And
+			add( "LogicalExpression", X, 0 )
+		case Coalesce
+			add( "LogicalExpression", X, 0 )
+		default {
+			if ( X.Right )
+				add( "BinaryExpression", X, 0 )
+		}
+	}
+	for X: exponent_expression in P {
+		if ( X.Right )
+			add( "BinaryExpression", X, 0 )
+	}
+	for X: unary_expression in P {
+		switch X
+		case Await
+			add( "AwaitExpression", X, 0 )
+		case Increment
+			add( "UpdateExpression", X, 0 )
+		case Decrement
+			add( "UpdateExpression", X, 0 )
+		default {
+			if ( X.Of )
+				add( "UnaryExpression", X, 0 )
+		}
+	}
+	for X: postfix_expression in P {
+		if ( X.Op )
+			add( "UpdateExpression", X, 0 )
+	}
+	for X: conditional_expression in P {
+		if ( X.Test )
+			add( "ConditionalExpression", X, 0 )
+	}
+	for X: assignment_expression in P {
+		if ( X.Value )
+			add( "AssignmentExpression", X, 0 )
+	}
+	for X: yield_expression in P
+		add( "YieldExpression", X, 0 )
+
+	# The expression a, b, c has a, b in it, which starts at the same place. Only
+	# the outer one is a node.
+	Start: int = 0 - 1
+	for X: expression in P {
+		switch X
+		case Comma {
+			First: id = first_token( X )
+			if ( First.pos != Start )
+				add( "SequenceExpression", X, 0 )
+			Start = First.pos
+		}
+	}
+}
+
+str optional_kind( L: optional_link )
+{
+	if ( L.arguments )
+		return "CallExpression"
+	return "MemberExpression"
+}
+
+void add_members( P: program )
+{
+	for X: primary_expression in P {
+		switch X
+		case This
+			add( "ThisExpression", X, 0 )
+	}
+	for X: member_expression in P {
+		switch X
+		case Tagged
+			add( "TaggedTemplateExpression", X, 0 )
+		case New
+			add( "NewExpression", X, 0 )
+		case NewTarget
+			add( "MetaProperty", X, 0 )
+		case ImportMeta
+			add( "MetaProperty", X, 0 )
+		default {
+			if ( ! X.primary_expression )
+				add( "MemberExpression", X, 0 )
+		}
+	}
+	for X: new_expression in P {
+		if ( X.Of )
+			add( "NewExpression", X, 0 )
+	}
+	for X: call_expression in P {
+		switch X
+		case Call
+			add( "CallExpression", X, 0 )
+		case CallAgain
+			add( "CallExpression", X, 0 )
+		case Super
+			add( "CallExpression", X, 0 )
+		case Import
+			add( "ImportExpression", X, 0 )
+		case Tagged
+			add( "TaggedTemplateExpression", X, 0 )
+		case Optional
+			add( optional_kind( X.optional_link ), X, 0 )
+		case OptionalAgain
+			add( optional_kind( X.optional_link ), X, 0 )
+		default
+			add( "MemberExpression", X, 0 )
+	}
+}
+
+# The first line of T, with ... if there is more.
+str first_line( T: str )
+{
+	N: int = 0
+	Rest: str = T
+	while ( Rest.length > 0 ) {
+		if ( Rest.prefix( 1 ) == "\n" )
+			return T.prefix( N ) + "..."
+		Rest = Rest.suffix( 1 )
+		N = N + 1
+	}
+	return T
+}
+
+add_statements( P )
+add_variables( P )
+add_functions( P )
+add_modules( P )
+add_patterns( P )
+add_literals( P )
+add_operators( P )
+add_members( P )
+
+# Where the nodes that the next one is in end, the innermost first.
+Ends: list<int> = new list<int>()
+
+for N: node in Nodes {
+	while ( Ends->length > 0 && Ends->head < N->End )
+		Ends->pop()
+	for E: int in Ends
+		print( "  " )
+	print( N->Kind, ": ", first_line( N->Text ), "\n" )
+	Ends->push( N->End )
+}

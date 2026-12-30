@@ -1,0 +1,118 @@
+ClassDeclaration: class A { }
+  ClassBody: { }
+ClassDeclaration: class B extends A { }
+  ClassBody: { }
+ClassDeclaration: class C extends (a, b) { }
+  SequenceExpression: a, b
+  ClassBody: { }
+ClassDeclaration: class D extends a.b(c) { }
+  CallExpression: a.b(c)
+    MemberExpression: a.b
+  ClassBody: { }
+ExpressionStatement: a = class { };
+  AssignmentExpression: a = class { }
+    ClassExpression: class { }
+      ClassBody: { }
+ExpressionStatement: a = class E extends F { };
+  AssignmentExpression: a = class E extends F { }
+    ClassExpression: class E extends F { }
+      ClassBody: { }
+ClassDeclaration: class G extends A {...
+  ClassBody: {...
+    MethodDefinition: constructor(a) { super(a); super.b(); super[c] = new.target; }
+      BlockStatement: { super(a); super.b(); super[c] = new.target; }
+        ExpressionStatement: super(a);
+          CallExpression: super(a)
+        ExpressionStatement: super.b();
+          CallExpression: super.b()
+            MemberExpression: super.b
+        ExpressionStatement: super[c] = new.target;
+          AssignmentExpression: super[c] = new.target
+            MemberExpression: super[c]
+            MetaProperty: new.target
+    MethodDefinition: d() { }
+      BlockStatement: { }
+    MethodDefinition: 'e'() { }
+      BlockStatement: { }
+    MethodDefinition: 1() { }
+      BlockStatement: { }
+    MethodDefinition: [f]() { }
+      BlockStatement: { }
+    MethodDefinition: #g() { }
+      BlockStatement: { }
+    MethodDefinition: get h() { return this.#g; }
+      BlockStatement: { return this.#g; }
+        ReturnStatement: return this.#g;
+          MemberExpression: this.#g
+            ThisExpression: this
+    MethodDefinition: set h(i) { this?.#g; }
+      BlockStatement: { this?.#g; }
+        ExpressionStatement: this?.#g;
+          MemberExpression: this?.#g
+            ThisExpression: this
+    MethodDefinition: async j() { }
+      BlockStatement: { }
+    MethodDefinition: *k() { }
+      BlockStatement: { }
+    MethodDefinition: async *l() { }
+      BlockStatement: { }
+    MethodDefinition: static m() { }
+      BlockStatement: { }
+    MethodDefinition: static async *n() { }
+      BlockStatement: { }
+    MethodDefinition: static get o() { }
+      BlockStatement: { }
+    PropertyDefinition: p;
+    PropertyDefinition: q = 1;
+    PropertyDefinition: #r = this.q;
+      MemberExpression: this.q
+        ThisExpression: this
+    PropertyDefinition: 's' = 2;
+    PropertyDefinition: [t] = 3;
+    PropertyDefinition: 4 = 5;
+    PropertyDefinition: static u = 1;
+    PropertyDefinition: static #v;
+    StaticBlock: static { this.#v = 1; }
+      ExpressionStatement: this.#v = 1;
+        AssignmentExpression: this.#v = 1
+          MemberExpression: this.#v
+            ThisExpression: this
+    MethodDefinition: w() { return #r in this && !(#r in a); }
+      BlockStatement: { return #r in this && !(#r in a); }
+        ReturnStatement: return #r in this && !(#r in a);
+          LogicalExpression: #r in this && !(#r in a)
+            BinaryExpression: #r in this
+              ThisExpression: this
+            UnaryExpression: !(#r in a)
+              BinaryExpression: #r in a
+ClassDeclaration: class H {...
+  ClassBody: {...
+    PropertyDefinition: get;
+    PropertyDefinition: set;
+    PropertyDefinition: static;
+    PropertyDefinition: async;
+    PropertyDefinition: get = 1;
+    PropertyDefinition: static static;
+    PropertyDefinition: static async = 2;
+    MethodDefinition: get() { }
+      BlockStatement: { }
+    MethodDefinition: set() { }
+      BlockStatement: { }
+    MethodDefinition: static() { }
+      BlockStatement: { }
+    MethodDefinition: async() { }
+      BlockStatement: { }
+    MethodDefinition: static get() { }
+      BlockStatement: { }
+    MethodDefinition: static static() { }
+      BlockStatement: { }
+    MethodDefinition: get get() { }
+      BlockStatement: { }
+    MethodDefinition: set set(a) { }
+      BlockStatement: { }
+    MethodDefinition: async async() { }
+      BlockStatement: { }
+    MethodDefinition: if() { }
+      BlockStatement: { }
+    MethodDefinition: get class() { }
+      BlockStatement: { }

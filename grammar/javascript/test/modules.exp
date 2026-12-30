@@ -1,0 +1,54 @@
+ImportDeclaration: import 'a';
+ImportDeclaration: import a1 from 'a';
+ImportDeclaration: import * as b1 from 'b';
+ImportDeclaration: import { c1, d as d1, default as e1, 'f g' as f1, } from 'c';
+ImportDeclaration: import g1, { h1 } from 'd';
+ImportDeclaration: import i1, * as j1 from 'e';
+ImportDeclaration: import { } from 'f';
+ImportDeclaration: import k1 from 'g' with { type: 'json', 'a': 'b', };
+ImportDeclaration: import from from 'h'
+ImportDeclaration: import { as as as1, from as of } from 'i'
+ExportAllDeclaration: export * from 'a';
+ExportAllDeclaration: export * as l from 'b';
+ExportAllDeclaration: export * as 'm n' from 'b';
+ExportNamedDeclaration: export { a1, b1 as o, c1 as 'p q', };
+ExportNamedDeclaration: export { r, default as s, 't' as u, 'v' } from 'c';
+ExportNamedDeclaration: export { };
+ExportNamedDeclaration: export var w;
+  VariableDeclaration: var w
+    VariableDeclarator: w
+ExportNamedDeclaration: export let x = 1, { y } = 2;
+  VariableDeclaration: let x = 1, { y } = 2
+    VariableDeclarator: x = 1
+    VariableDeclarator: { y } = 2
+      ObjectPattern: { y }
+        Property: y
+ExportNamedDeclaration: export const z = a => { }
+  VariableDeclaration: const z = a => { }
+    VariableDeclarator: z = a => { }
+      ArrowFunctionExpression: a => { }
+        BlockStatement: { }
+ExportNamedDeclaration: export function a2() { }
+  FunctionDeclaration: function a2() { }
+    BlockStatement: { }
+ExportNamedDeclaration: export async function* b2() { }
+  FunctionDeclaration: async function* b2() { }
+    BlockStatement: { }
+ExportNamedDeclaration: export class c2 { }
+  ClassDeclaration: class c2 { }
+    ClassBody: { }
+ExportDefaultDeclaration: export default function () { }
+  FunctionExpression: function () { }
+    BlockStatement: { }
+ExpressionStatement: /a/;
+  RegExp: /a/
+ExpressionStatement: import('a');
+  ImportExpression: import('a')
+ExpressionStatement: import.meta;
+  MetaProperty: import.meta
+ExpressionStatement: await import('b');
+  AwaitExpression: await import('b')
+    ImportExpression: import('b')
+ExportNamedDeclaration: export const d2 = 1
+  VariableDeclaration: const d2 = 1
+    VariableDeclarator: d2 = 1

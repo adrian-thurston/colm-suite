@@ -1,0 +1,133 @@
+ExpressionStatement: [0, 1.5, .5, 5., 1e3, 1.5E-3, 1_000, 0xFf, 0b101, 0o17, 10n, 0xFn];
+  ArrayExpression: [0, 1.5, .5, 5., 1e3, 1.5E-3, 1_000, 0xFf, 0b101, 0o17, 10n, 0xFn]
+ExpressionStatement: 1..a;
+  MemberExpression: 1..a
+ExpressionStatement: 1.0.a;
+  MemberExpression: 1.0.a
+ExpressionStatement: ["a'b", 'a"b', '\'', "\"", '\\', 'a\...
+  ArrayExpression: ["a'b", 'a"b', '\'', "\"", '\\', 'a\...
+ExpressionStatement: ``;
+  TemplateLiteral: ``
+ExpressionStatement: `a`;
+  TemplateLiteral: `a`
+ExpressionStatement: `a${b}c`;
+  TemplateLiteral: `a${b}c`
+ExpressionStatement: `a${`b${c}d`}e`;
+  TemplateLiteral: `a${`b${c}d`}e`
+    TemplateLiteral: `b${c}d`
+ExpressionStatement: `${{ a: { b: 1 } }.a}`;
+  TemplateLiteral: `${{ a: { b: 1 } }.a}`
+    MemberExpression: { a: { b: 1 } }.a
+      ObjectExpression: { a: { b: 1 } }
+        Property: a: { b: 1 }
+          ObjectExpression: { b: 1 }
+            Property: b: 1
+ExpressionStatement: `$a $ {b} $${c}$`;
+  TemplateLiteral: `$a $ {b} $${c}$`
+ExpressionStatement: `\`\${a}`;
+  TemplateLiteral: `\`\${a}`
+ExpressionStatement: `a...
+  TemplateLiteral: `a...
+ExpressionStatement: `${a}${b}`;
+  TemplateLiteral: `${a}${b}`
+ExpressionStatement: `${function () { return `}` }}`;
+  TemplateLiteral: `${function () { return `}` }}`
+    FunctionExpression: function () { return `}` }
+      BlockStatement: { return `}` }
+        ReturnStatement: return `}`
+          TemplateLiteral: `}`
+ExpressionStatement: a`\unicode`;
+  TaggedTemplateExpression: a`\unicode`
+    TemplateLiteral: `\unicode`
+ExpressionStatement: [/a/, /[/\]]/gi, /\//, /(?<a>b)\k<a>/v, /a{1,2}/];
+  ArrayExpression: [/a/, /[/\]]/gi, /\//, /(?<a>b)\k<a>/v, /a{1,2}/]
+    RegExp: /a/
+    RegExp: /[/\]]/gi
+    RegExp: /\//
+    RegExp: /(?<a>b)\k<a>/v
+    RegExp: /a{1,2}/
+ExpressionStatement: [];
+  ArrayExpression: []
+ExpressionStatement: [,];
+  ArrayExpression: [,]
+ExpressionStatement: [a, , b];
+  ArrayExpression: [a, , b]
+ExpressionStatement: [, , a, ];
+  ArrayExpression: [, , a, ]
+ExpressionStatement: [...a, b, ...c];
+  ArrayExpression: [...a, b, ...c]
+    SpreadElement: ...a
+    SpreadElement: ...c
+ExpressionStatement: ({ a, b: 1, 'c': 2, 3: 4, [d]: 5, ...e });
+  ObjectExpression: { a, b: 1, 'c': 2, 3: 4, [d]: 5, ...e }
+    Property: a
+    Property: b: 1
+    Property: 'c': 2
+    Property: 3: 4
+    Property: [d]: 5
+    SpreadElement: ...e
+ExpressionStatement: ({ a() { }, get b() { }, set b(c) { }, async d() { }, *e() { }, async *f() { } });
+  ObjectExpression: { a() { }, get b() { }, set b(c) { }, async d() { }, *e() { }, async *f() { } }
+    Property: a() { }
+      BlockStatement: { }
+    Property: get b() { }
+      BlockStatement: { }
+    Property: set b(c) { }
+      BlockStatement: { }
+    Property: async d() { }
+      BlockStatement: { }
+    Property: *e() { }
+      BlockStatement: { }
+    Property: async *f() { }
+      BlockStatement: { }
+ExpressionStatement: ({ get, set, async, static: 1, of });
+  ObjectExpression: { get, set, async, static: 1, of }
+    Property: get
+    Property: set
+    Property: async
+    Property: static: 1
+    Property: of
+ExpressionStatement: ({ get: 1, set: 2, async: 3, get() { }, set() { }, async() { } });
+  ObjectExpression: { get: 1, set: 2, async: 3, get() { }, set() { }, async() { } }
+    Property: get: 1
+    Property: set: 2
+    Property: async: 3
+    Property: get() { }
+      BlockStatement: { }
+    Property: set() { }
+      BlockStatement: { }
+    Property: async() { }
+      BlockStatement: { }
+ExpressionStatement: ({ if: 1, class: 2, get if() { }, async [a]() { }, get 'b'() { }, get 1() { } });
+  ObjectExpression: { if: 1, class: 2, get if() { }, async [a]() { }, get 'b'() { }, get 1() { } }
+    Property: if: 1
+    Property: class: 2
+    Property: get if() { }
+      BlockStatement: { }
+    Property: async [a]() { }
+      BlockStatement: { }
+    Property: get 'b'() { }
+      BlockStatement: { }
+    Property: get 1() { }
+      BlockStatement: { }
+ExpressionStatement: $;
+ExpressionStatement: _;
+ExpressionStatement: $a1;
+ExpressionStatement: café;
+ExpressionStatement: π;
+ExpressionStatement: 变量;
+ExpressionStatement: \u0061b;
+ExpressionStatement: \u{62}c;
+ExpressionStatement: get;
+ExpressionStatement: set;
+ExpressionStatement: of;
+ExpressionStatement: from;
+ExpressionStatement: as;
+ExpressionStatement: async;
+ExpressionStatement: target;
+ExpressionStatement: meta;
+ExpressionStatement: null;
+ExpressionStatement: true;
+ExpressionStatement: false;
+ExpressionStatement: this;
+  ThisExpression: this

@@ -1,0 +1,27 @@
++STR
++DOC
++MAP
+=VAL :a
+=VAL :b
+=VAL :c
++SEQ
+=VAL "d
++e"
+=VAL 'f
++
++g'
+=VAL :h
++i
+=VAL |
++j
++
++k
+=VAL >-
++l
+-SEQ
+-MAP
+-DOC ...
++DOC ---
+=VAL :m
+-DOC
+-STR

@@ -1,0 +1,197 @@
+package generics
+declaration
+  generic type: List | [T any] | struct {...
+  type parameter: T | any
+  instance: List | [T]
+  pointer: List[T]
+  field: next | *List[T]
+  field: val | T
+declaration
+  generic type: Pair | [K comparable, V any] | struct{ k K; v V }
+  type parameter: K | comparable
+  type parameter: V | any
+  field: k | K
+  field: v | V
+declaration
+  generic type: Same | [A, B, C any, D interface{ M() }] | int
+  type parameter: A, B, C | any
+  type parameter: D | interface{ M() }
+  interface method: M | ()
+declaration
+  generic alias: Set | [T comparable] | map[T]struct{}
+  type parameter: T | comparable
+  map: T | struct{}
+declaration
+  generic type: Tree | [T interface{ ~int | ~string }] | struct{}
+  type parameter: T | interface{ ~int | ~string }
+  underlying type: int
+  underlying type: string
+declaration
+  generic type: Trailing | [... | int
+  type parameter: T | any
+declaration
+  generic type: Self | [P Self[P]] | interface{}
+  type parameter: P | Self[P]
+  instance: Self | [P]
+declaration
+  generic type: Slices | [S ~[]E, E any] | func(S) E
+  type parameter: S | ~[]E
+  type parameter: E | any
+  underlying type: []E
+  slice: E
+  unnamed parameter: S
+  result: E
+declaration
+  type: Length1 | [P * C]int
+  array: P * C | int
+  binary: P | C
+declaration
+  type: Length2 | [P (C)]int
+  array: P (C) | int
+  call: P | (C)
+declaration
+  type: Length3 | [P * C | Q]int
+  array: P * C | Q | int
+  binary: P * C | Q
+  binary: P | C
+declaration
+  type: Length4 | [N]int
+  array: N | int
+declaration
+  type: Length5 | [a.N]int
+  array: a.N | int
+  selector: a | .N
+declaration
+  type: Length6 | [f(x)[1]]int
+  array: f(x)[1] | int
+  call: f | (x)
+  index: f(x) | [1]
+  int: 1
+declaration
+  generic type: Param1 | [P *C,] | int
+  type parameter: P | *C
+  pointer: C
+declaration
+  generic type: Param2 | [P *C, Q any] | int
+  type parameter: P | *C
+  type parameter: Q | any
+  pointer: C
+declaration
+  generic type: Param3 | [P *struct{}] | int
+  type parameter: P | *struct{}
+  pointer: struct{}
+declaration
+  generic type: Param4 | [P *struct{} | int] | int
+  type parameter: P | *struct{} | int
+  pointer: struct{}
+declaration
+  generic type: Param5 | [P interface{ *C }] | int
+  type parameter: P | interface{ *C }
+  pointer: C
+declaration
+  generic type: Param6 | [P []int] | int
+  type parameter: P | []int
+  slice: int
+declaration
+  generic type: Param7 | [P [N]int] | int
+  type parameter: P | [N]int
+  array: N | int
+declaration
+  generic type: Param8 | [P func(int) string] | int
+  type parameter: P | func(int) string
+  unnamed parameter: int
+  result: string
+declaration
+  generic type: Param9 | [P (*struct{})] | int
+  type parameter: P | (*struct{})
+  pointer: struct{}
+function Map
+  type parameter: T, U | any
+  slice: T
+  slice: U
+  slice: U
+  parameter: s | []T
+  parameter: f | func(T) U
+  unnamed parameter: T
+  result: U
+  result: []U
+  define: r | make([]U, 0, len(s))
+  return: return append(r, Map[T, U](s, f)...)
+  call: make | ([]U, 0, len(s))
+  call: len | (s)
+  call: append | (r, Map[T, U](s, f)...)
+  call: Map[T, U] | (s, f)
+  index: Map | [T, U]
+  int: 0
+function Min
+  type parameter: T | ~int | ~float64
+  underlying type: int
+  underlying type: float64
+  parameter: x, y | T
+  result: T
+  return: return x
+function Pointer
+  type parameter: T | any
+  type parameter: PT | interface{ *T; M() }
+  pointer: T
+  interface method: M | ()
+  parameter: x | T
+function Trailer
+  type parameter: T | any
+  parameter: x | T
+function use
+  var: z | z List[List[int]]
+  instance: List | [int]
+  instance: List | [int]
+  instance: List | [List[int]]
+  instance: List | [int]
+  slice: int
+  slice: List[int]
+  map: string | List[int]
+  field: x | int
+  field: y | int
+  unnamed parameter: int
+  result: bool
+  define: f | Min[int]
+  define: x | Min[int](1, 2)
+  define: l | List[int]{}
+  define: p | pkg.Pair[string, []int]{k: "a", v: nil}
+  define: q | &Pair[struct{ x int; y int }, func(int) bool]{}
+  define: n | []List[int]{{val: 1}, {val: 2}}
+  define: a | s[i]
+  define: m | make(map[string]List[int], 10)
+  define: c | List[pkg.T](z)
+  expression: g(a[b], c[d](e))
+  unary: &Pair[struct{ x int; y int }, func(int) bool]{} | Pair[struct{ x int; y int }, func(int) bool]{}
+  call: Min[int] | (1, 2)
+  call: make | (map[string]List[int], 10)
+  call: List[pkg.T] | (z)
+  call: g | (a[b], c[d](e))
+  call: c[d] | (e)
+  index: Min | [int]
+  index: Min | [int]
+  index: List | [int]
+  index: pkg.Pair | [string, []int]
+  selector: pkg | .Pair
+  index: Pair | [struct{ x int; y int }, func(int) bool]
+  index: s | [i]
+  index: List | [pkg.T]
+  selector: pkg | .T
+  index: a | [b]
+  index: c | [d]
+  literal: List[int] | {}
+  literal: pkg.Pair[string, []int] | {k: "a", v: nil}
+  literal: Pair[struct{ x int; y int }, func(int) bool] | {}
+  literal: []List[int] | {{val: 1}, {val: 2}}
+  element: k | "a"
+  element: v | nil
+  element: {val: 1}
+  element: val | 1
+  element: {val: 2}
+  element: val | 2
+  int: 1
+  int: 2
+  string: "a"
+  int: 1
+  int: 2
+  int: 10

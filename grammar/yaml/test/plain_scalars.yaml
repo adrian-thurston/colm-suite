@@ -1,0 +1,29 @@
+- one line
+- two
+  lines
+- a paragraph
+
+  break, and
+
+    more
+- -1
+- -dash
+- ?question
+- :colon
+- a:b::c
+- a#b
+- a, [b], {c}
+- say "hi", it's
+- with # a comment
+- with
+  # not a line of it
+- - not
+  - a dash
+- a
+  - dash
+  ? question
+  "quote
+- 100%
+- ☺ café
+- a	tab
+- last

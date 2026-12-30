@@ -1,0 +1,36 @@
+#
+# Rename an identifier: ./rename OLD NEW < input.rs
+#
+# Every use of the name changes, in the arguments of macros too, whatever it
+# refers to. Strings and comments stay as they were.
+#
+
+include 'rust.lm'
+
+if argv->length != 2 {
+	send stderr [ "usage: rename OLD NEW\n" ]
+	exit( 1 )
+}
+
+Old: str = argv->pop_head()
+New: str = argv->pop_head()
+
+# The new name must be one.
+parse Name: path_ident[ New ]
+if !Name || !match Name [id] {
+	send stderr [ "not an identifier: " New "\n" ]
+	exit( 1 )
+}
+
+parse P: program[ stdin ]
+if !P {
+	send stderr [ "failed to parse input: " error "\n" ]
+	exit( 1 )
+}
+
+for I: id in P {
+	if $I == Old
+		I.data = New
+}
+
+print( P )

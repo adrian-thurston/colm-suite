@@ -1,0 +1,20 @@
+plain key: 1
+"double: key": 2
+'single: key' : 3
+? : 4
+[a, "b]", {c: d}]: 5
+{a: [b], 'c}': d}: 6
+[it's, ok]: 7
+&anchor key: 8
+!tag &both key: 9
+!tag : 10
+&a : 11
+*both : 12
+a#b: 13
+a:b: 14
+http://example.com/:80: 15
+-1: 16
+?x: 17
+:y: 18
+a::: 19
+a :: 20

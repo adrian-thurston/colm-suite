@@ -1,0 +1,63 @@
++STR
++DOC
++MAP
+=VAL :literal
+=VAL |
++one
++  more
++# not a comment
++
++last
+=VAL :folded
+=VAL >
++one
++line
++
++two
+=VAL :strip
+=VAL |-
++text
++
+=VAL :keep
+=VAL |+
++text
++
+=VAL :empty
+=VAL |
+=VAL :leading
+=VAL |
++
++after a blank line
+=VAL :indicator
+=VAL |2
++  two more
++text
+=VAL :both orders
+=VAL |1-
++ one more
+=VAL :other order
+=VAL |-1
++ one more
+=VAL :comment
+=VAL |
++text
+=VAL :in a sequence
++SEQ
+=VAL |
++one
+=VAL >
++two
+-SEQ
+=VAL :tab
+=VAL |
++	tab
+=VAL :document
+=VAL |
++---x
++key: value
+=VAL :end
+=VAL |
++no line break
+-MAP
+-DOC
+-STR

@@ -1,0 +1,48 @@
+expression: a | b * c
+expression: a * b | c
+expression: a | T{1, 2}
+expression: []p.T{{}, {}}
+expression: func() (T) { return x }
+no expression: a b
+if: x == T | { }
+if: (x == T{ }) | { }
+no statement: if x == T{ } { }
+for: range p.T | { }
+statement: x := T{ }
+type: []func(a, b int) (p.T, error)
+send channel of: chan int
+imports "fmt"
+returns err
+calls fmt's Println with "p is", *p
+calls fmt's Printf with "no p\n"
+steps *p++
+package trees
+
+import (
+	"fmt"
+	str "strings"
+)
+
+func assist(p *int) error {
+	defer leave();
+	{
+	*p++ // one more
+	fmt.Println("p is", *p)
+	return nil
+}
+}
+
+func run(p *int) error {
+	defer leave();
+	{
+	if isNil(p){ enter(); {
+		fmt.Printf("no p\n")
+	} }
+	if err := assist(p); err != nil { enter(); {
+		return err
+	} }
+	err := assist(p)
+	if err != nil { enter(); { return err } }
+	return assist(p)
+}
+}

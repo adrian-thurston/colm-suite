@@ -1,0 +1,23 @@
+# Before the first.
+%YAML 1.2
+%TAG ! tag:example.com,2000:
+%TAG !e! tag:example.com,2000:e/
+%RESERVED a b # comment
+---
+a: b
+...
+bare: document
+---
+---
+# Nothing but a comment.
+--- text
+--- -not a sequence
+--- "quoted"
+---
+- a
+---
+...
+...
+%YAML 1.1 # Another.
+---
+c

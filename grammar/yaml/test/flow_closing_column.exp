@@ -1,0 +1,16 @@
++STR
++DOC
++MAP
+=VAL :key
++SEQ []
+=VAL :a
+=VAL :b
+-SEQ
+=VAL :other
++MAP {}
+=VAL :a
+=VAL :b
+-MAP
+-MAP
+-DOC
+-STR

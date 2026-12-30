@@ -1,0 +1,99 @@
+#
+# Rewrite old or roundabout Rust as it's written now. Each rewrite keeps the
+# meaning of the program:
+#
+#   try!( x )                 x?
+#   1 ... 5, in a pattern     1..=5
+#   S { a: a }                S { a }, in expressions and in patterns
+#   const N: &'static T       const N: &T, and the same for a static
+#
+# A comment inside a part that is replaced can be lost. The ones around it
+# stay.
+#
+
+include 'rust.lm'
+
+parse P: program[ stdin ]
+if !P {
+	send stderr [ "failed to parse input: " error "\n" ]
+	exit( 1 )
+}
+
+# The whitespace and comments after a tree, which belong to its last token. A
+# tree that is replaced takes them with it.
+str after( T: any )
+{
+	All: str = %T
+	Text: str = $T
+	return All.suffix( Text.length )
+}
+
+# What x? is for an argument of try!, or nil if that isn't an expression.
+postfix question( Arg: str, After: str )
+{
+	parse E: expr[ Arg ]
+	if !E
+		return nil
+
+	# `a + b` needs parentheses, and so does a struct literal, in case this is
+	# the head of an `if`.
+	parse Head: if_expr[ "if " Arg "? {}" ]
+	parse Simple: postfix[ Arg "?" After ]
+	if Head && Simple
+		return Simple
+
+	parse Grouped: postfix[ "(" Arg ")?" After ]
+	return Grouped
+}
+
+# The arguments of a macro are tokens to the grammar, so they are parsed again
+# as an expression. The loop goes on into the new tree, where it finds a try!
+# inside this one.
+for X: postfix in P {
+	if match X [Name: expr_path "!" "(" Args: token_tree* ")"] {
+		if $Name == 'try' || $Name == 'r#try' {
+			New: postfix = question( $Args, after( X ) )
+			if New
+				X = New
+		}
+	}
+}
+
+for R: range_pattern in P {
+	if match R [Low: pattern_bound "..." High: pattern_bound]
+		R = cons range_pattern "[^Low]..=[High]"
+}
+
+for F: field_init in P {
+	if match F [Attrs: outer_attr* Name: id ":" Value: expr] {
+		if match Value [Var: id] {
+			if $Var == $Name
+				F = cons field_init [Attrs Var]
+		}
+	}
+}
+
+for F: field_pattern in P {
+	if match F [Attrs: outer_attr* Name: id ":" Value: pattern] {
+		if match Value [Var: id] {
+			if $Var == $Name
+				F = cons field_pattern [Attrs Var]
+		}
+	}
+}
+
+# Not in a trait or an impl, where a lifetime that is left out isn't 'static.
+for D: declaration in P {
+	if match D [C: const_item] {
+		if match C.type [amp "'static" T: type]
+			C.type = cons type "&[T]"
+		D = cons declaration [C]
+	}
+	elsif match D [S: static_item] {
+		if match S.type [amp "'static" T: type]
+			S.type = cons type "&[T]"
+		D = cons declaration [S]
+	}
+}
+
+print( P )

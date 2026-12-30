@@ -1,0 +1,21 @@
+- ""
+- ''
+- "a b"
+- 'a b'
+- "escapes: \0 \t \" \\ \/ \x41 \u263a \U0001F600"
+- 'it''s "quoted"'
+- "# not a comment"
+- '- [not, {a: node}]'
+- "folded
+  lines
+
+  with a break"
+- 'folded
+  lines
+
+  with a break'
+- "escaped \
+  break"
+- "	tab"
+- key: "over
+    two lines"

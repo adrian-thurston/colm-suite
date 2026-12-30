@@ -1,0 +1,29 @@
+assignment
+  .RECIPEPREFIX = [>]
+rule :
+  target [all]
+  recipe (@) [echo $(x)]
+    variable x
+assignment
+  X = [1]
+rule :
+  target [one]
+  recipe (	) [cmd]
+  recipe ( - ) [cmd]
+rule :
+  target [two]
+  recipe ( ) [cmd]
+  recipe [cmd]
+define
+  X
+<<
+>endef
+>>
+assignment
+  .RECIPEPREFIX := []
+rule :
+  target [three]
+  recipe [cmd]
+rule :
+  target [>]
+  prerequisite [x]

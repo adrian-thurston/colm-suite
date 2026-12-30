@@ -1,0 +1,142 @@
+package decls
+import "fmt"
+import "math" as m
+import "strings" as .
+import "embed" as _
+declaration
+  const: Pi | Pi float64 = 3.14
+  float: 3.14
+declaration
+  const: Sunday | Sunday = iota
+  const: Monday | Monday
+  const: Tuesday, Wednesday | Tuesday, Wednesday = iota, iota + 1
+  const: Thursday | Thursday uint = 4
+  binary: iota | 1
+  int: 1
+  int: 4
+declaration
+declaration
+  var: i | i int
+declaration
+  var: U, V, W | U, V, W float64
+declaration
+  var: k | k = 0
+  int: 0
+declaration
+  var: x, y | x, y float32 = -1, -2
+  unary: -1 | 1
+  unary: -2 | 2
+  int: 1
+  int: 2
+declaration
+  var: i2 | i2       int
+  var: u, v, s | u, v, s = 2.0, 3.0, "bar"
+  float: 2.0
+  float: 3.0
+  string: "bar"
+declaration
+  type: Plain | int
+declaration
+  alias: Alias | Plain
+declaration
+  type: Point | struct{ x, y float64 }
+  type: Polar | Point
+  alias: F | func(int) string
+  field: x, y | float64
+  unnamed parameter: int
+  result: string
+function Implemented
+  parameter: x | int
+  variadic parameter: y | string
+  parameter: n | int
+  parameter: err | error
+  result: (n int, err error)
+function noResult
+function oneResult
+  result: int
+function namedResult
+  parameter: n | int
+  result: (n int)
+function parenthesized
+  unnamed parameter: error
+  result: (error)
+function twoResults
+  unnamed parameter: int
+  unnamed parameter: error
+  result: (int, error)
+function types
+  pointer: Point
+  unnamed parameter: int
+  unnamed parameter: string
+  unnamed parameter: ...*Point
+function grouped
+  parameter: a, b | int
+  parameter: c | string
+  parameter: d, e | func(x, y int) (z bool)
+  parameter: x, y | int
+  parameter: z | bool
+  result: (z bool)
+function trailing
+  parameter: a | int
+  parameter: b | string
+  parameter: c | int
+  result: (...
+function onlyTypes
+  unnamed parameter: a
+  unnamed parameter: b
+  unnamed parameter: c
+function onlyNames
+  parameter: a, b | c
+function ambiguous
+  array: 5 | int
+  array: n | T
+  slice: m.T
+  parameter: a | [5]int
+  parameter: b | [n]T
+  parameter: c | m.T
+  parameter: d | []m.T
+  int: 5
+function instances
+  instance: a | [int]
+  instance: b | [k, v]
+  instance: m.T | [x]
+  unnamed parameter: a[int]
+  unnamed parameter: b[k, v]
+  unnamed parameter: m.T[x]
+method Scale on (p *Point)
+  pointer: Point
+  parameter: p | *Point
+  parameter: factor | float64
+  assign: p.x | *= | factor
+  selector: p | .x
+method String on (p Point)
+  parameter: p | Point
+  result: string
+  return: return fmt.Sprint(p.x)
+  call: fmt.Sprint | (p.x)
+  selector: fmt | .Sprint
+  selector: p | .x
+method unnamed on (*Point)
+  pointer: Point
+  unnamed parameter: *Point
+method external on (Point)
+  unnamed parameter: Point
+method Len on (l List[T])
+  instance: List | [T]
+  parameter: l | List[T]
+  result: int
+  return: return 0
+  int: 0
+method Get on (l *Map[K, _])
+  const: local | local = 1
+  var: t | t T
+  type: T | struct{}
+  instance: Map | [K, _]
+  pointer: Map[K, _]
+  parameter: l | *Map[K, _]
+  parameter: k | K
+  parameter: v | int
+  parameter: ok | bool
+  result: (v int, ok bool)
+  return: return
+  int: 1

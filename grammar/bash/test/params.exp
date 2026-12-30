@@ -1,0 +1,347 @@
+command
+  name echo
+  arg
+    param a
+      default :-
+        text b
+  arg
+    param a
+      default -
+        text b c
+  arg
+    param a
+      default :=
+        text b
+  arg
+    param a
+      default =
+  arg
+    param a
+      default :?
+        text no a
+  arg
+    param a
+      default ?
+  arg
+    param a
+      default :+
+        text b
+  arg
+    param a
+      default +
+        double "
+          variable $b
+command
+  name echo
+  arg
+    param a
+      trim #
+        text b
+  arg
+    param a
+      trim ##
+        text *
+        text /
+  arg
+    param a
+      trim %
+        text .*
+  arg
+    param a
+      trim %%
+        text [
+        text 0-9
+        text ]
+        text *
+  arg
+    param a
+      trim #
+        double "
+          variable $b
+  arg
+    param a
+      trim %
+        text /
+  arg
+    param a
+      trim #
+        text \}
+  arg
+    param a
+      trim #
+        single '}'
+command
+  name echo
+  arg
+    param a
+      replace /
+        text b
+      with
+        text c
+  arg
+    param a
+      replace //
+        text b
+      with
+        variable $c
+  arg
+    param a
+      replace /#
+        text b
+      with
+        text c
+  arg
+    param a
+      replace /%
+        text b
+      with
+        text c
+  arg
+    param a
+      replace /
+        text b
+  arg
+    param a
+      replace //
+        text \/
+      with
+        text :
+  arg
+    param a
+      replace /
+        double "
+          text x/y
+      with
+        text z
+        text /
+        text w
+  arg
+    param a
+      replace /
+        text b
+      with
+command
+  name echo
+  arg
+    param a
+      case ^
+  arg
+    param a
+      case ^^
+  arg
+    param a
+      case ,
+  arg
+    param a
+      case ,,
+        text [
+        text A-Z
+        text ]
+  arg
+    param a
+      case ~~
+command
+  name echo
+  arg
+    param a
+      transform @Q
+  arg
+    param a
+      subscript
+        text @
+      transform @A
+  arg
+    param indirect a
+      names @
+  arg
+    param indirect a
+      names *
+command
+  name echo
+  arg
+    param length a
+  arg
+    param length a
+      subscript
+        text @
+  arg
+    param length #
+  arg
+    param length ?
+  arg
+    param length @
+  arg
+    param indirect a
+  arg
+    param indirect a
+      subscript
+        text @
+  arg
+    param indirect a
+      default :-
+        text b
+  arg
+    param indirect 1
+command
+  name echo
+  arg
+    param a
+      subscript
+        text 1
+  arg
+    param a
+      subscript
+        variable $i
+  arg
+    param a
+      subscript
+        text i + 1
+  arg
+    param a
+      subscript
+        double "
+          text x y
+  arg
+    param a
+      subscript
+        text b
+        brackets
+          text 1
+  arg
+    param a
+      subscript
+        text @
+  arg
+    param a
+      subscript
+        text *
+command
+  name echo
+  arg
+    param a
+      slice
+        number 1
+  arg
+    param a
+      slice
+        number 1
+      length
+        number 2
+  arg
+    param a
+      slice
+        unary -
+          number 1
+  arg
+    param a
+      slice
+        ( )
+          unary -
+            number 1
+      length
+        name n
+  arg
+    param a
+      slice
+      length
+        number 3
+  arg
+    param a
+      slice
+        ?:
+          name x
+          number 1
+          number 2
+      length
+        name y
+  arg
+    param @
+      slice
+        number 2
+  arg
+    param a
+      subscript
+        text @
+      slice
+        number 1
+      length
+        variable $n
+command
+  name echo
+  arg
+    double "
+      param a
+        default :-
+          text b\s
+          quotes
+            text c
+          text  d
+  arg
+    double "
+      param a
+        default :-
+          quotes
+            text }
+  arg
+    double "
+      param a
+        default :-
+          double "
+            text b
+  arg
+    double "
+      param a
+        default :-
+          quotes
+            variable $b
+  arg
+    double "
+      param a
+        trim #
+          single 'x'
+  arg
+    double "
+      param a
+        default :-
+          command substitution
+            command
+              name b
+              arg
+                double "
+                  text c
+command
+  name echo
+  arg
+    param a
+      default :-
+        param b
+          default :-
+            param c
+  arg
+    param a
+      default :-
+        text (
+        text b
+        text )
+  arg
+    param a
+      default :-
+        backquotes
+          command
+            name b
+  arg
+    param a
+      default :-
+        arithmetic
+          +
+            number 1
+            number 1
+  arg
+    param a
+      default :-
+        text {b
+    text }
+  arg
+    param a
+      default :-
+        text \nb

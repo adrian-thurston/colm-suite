@@ -1,0 +1,158 @@
+comment [# Variables.]
+assignment
+  a = [$(x) ${x} $x $@ $(@) $(@D) $$ $$x $$(x) $(a b) $() ${}]
+    variable x
+    variable x
+    variable x
+    variable @
+    variable @
+    variable @D
+    variable a b
+assignment
+  a = [$(x)$(y)z$(w)]
+    variable x
+    variable y
+    variable w
+assignment
+  a = [$($(x)) $(x_$(y)_z) ${x$(y)} $($(x)_$(y))]
+    variable $(x)
+    variable x
+    variable x_$(y)_z
+    variable y
+    variable x$(y)
+    variable y
+    variable $(x)_$(y)
+    variable x
+    variable y
+assignment
+  a = [trailing $]
+assignment
+  a = [$ x]
+comment [# Substitution references.]
+assignment
+  a = [$(x:.c=.o) ${x:%.c=$(dir)/%.o} $(x:=.o) $(x:a=) $($(x):$(y)=$(z))]
+    substitute x: [.c] [.o]
+    substitute x: [%.c] [$(dir)/%.o]
+    variable dir
+    substitute x: [] [.o]
+    substitute x: [a] []
+    substitute $(x): [$(y)] [$(z)]
+    variable x
+    variable y
+    variable z
+assignment
+  a = [$(x:a=b:c=d) $(x:%=a b)]
+    substitute x: [a] [b:c=d]
+    substitute x: [%] [a b]
+assignment
+  a = [$(x:y)]
+    variable x:y
+comment [# Functions, and the names of functions with no blank after them.]
+assignment
+  a = [$(sort b a) ${sort b a} $(sort) $(dir) $(dirs a) $(dir_x) $(dir:a=b)]
+    call sort: [b a]
+    call sort: [b a]
+    variable sort
+    variable dir
+    variable dirs a
+    variable dir_x
+    substitute dir: [a] [b]
+assignment
+  a = [$(subst a,b,c) $(subst a, b , c ) $(subst	a,b,c)]
+    call subst: [a] [b] [c]
+    call subst: [a] [ b ] [ c ]
+    call subst: [a] [b] [c]
+assignment
+  a = [$(strip $(wildcard *.c)) $(filter-out %.a,$(filter %.b %.a,$(x)))]
+    call strip: [$(wildcard *.c)]
+    call wildcard: [*.c]
+    call filter-out: [%.a] [$(filter %.b %.a,$(x))]
+    call filter: [%.b %.a] [$(x)]
+    variable x
+assignment
+  a = [$(if $(x),$(y),$(z)) $(if x,y) $(or a,b,,c) $(and )]
+    call if: [$(x)] [$(y)] [$(z)]
+    variable x
+    variable y
+    variable z
+    call if: [x] [y]
+    call or: [a] [b] [] [c]
+    call and: []
+assignment
+  a = [$(foreach f,$(files),$(call do,$(f),$$(f)))]
+    call foreach: [f] [$(files)] [$(call do,$(f),$$(f))]
+    variable files
+    call call: [do] [$(f)] [$$(f)]
+    variable f
+assignment
+  a = [$(call $(name),a, b ,$(c),d,e,f,g)]
+    call call: [$(name)] [a] [ b ] [$(c)] [d] [e] [f] [g]
+    variable name
+    variable c
+comment [# After its last argument, commas are text.]
+assignment
+  a = [$(strip a,b,c)]
+    call strip: [a,b,c]
+assignment
+  a = [$(subst a,b,c,d,e)]
+    call subst: [a] [b] [c,d,e]
+assignment
+  a = [$(shell echo a,b)]
+    call shell: [echo a,b]
+assignment
+  a = [$(if a,b,c,d)]
+    call if: [a] [b] [c,d]
+assignment
+  a = [$(intcmp 1,2,a,b,c,d)]
+    call intcmp: [1] [2] [a] [b] [c,d]
+comment [# Brackets of the same kind nest, and hide commas. The other kind is text.]
+assignment
+  a = [$(subst (a,b),x,(a,b)) ${subst {a,b},x,{a,b}}]
+    call subst: [(a,b)] [x] [(a,b)]
+    call subst: [{a,b}] [x] [{a,b}]
+assignment
+  a = [$(strip {a) ${strip (a} $(strip a}) $(call f,{a,b})]
+    call strip: [{a]
+    call strip: [(a]
+    call strip: [a}]
+    call call: [f] [{a] [b}]
+assignment
+  a = [$(shell awk '{ print $$1 "()" }' | sed 's/,/;/')]
+    call shell: [awk '{ print $$1 "()" }' | sed 's/,/;/']
+assignment
+  a = [$(shell echo "$$(echo "$$(echo)")")]
+    call shell: [echo "$$(echo "$$(echo)")"]
+comment [# With no reference in it, a name ends at the first closing bracket.]
+assignment
+  a = [$(x(y)) $(x($(y)))]
+    variable x(y
+    variable x($(y))
+    variable y
+comment [# A hash is text in a reference, and a backslash escapes nothing.]
+assignment
+  a = [$(subst \,/,$(x)) $(subst #,x,a#b) ]
+    call subst: [\] [/] [$(x)]
+    variable x
+    call subst: [#] [x] [a#b]
+assignment
+  a = [$(subst \$(x),\\,\)]
+    call subst: [\$(x)] [\\] [\]
+    variable x
+comment [# Joined lines.]
+assignment
+  a = [$(foreach x, \
+	a b \
+	c, \
+	$(x))]
+    call foreach: [x] [ \
+	a b \
+	c] [ \
+	$(x)]
+    variable x
+assignment
+  a = [$(subst\
+	a,b,c) $(x\
+y)]
+    call subst: [a] [b] [c]
+    variable x\
+y

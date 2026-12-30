@@ -1,0 +1,23 @@
+assignment
+  X = [1 ]
+assignment
+  Y = [a \
+	b]
+rule :
+  target [all]
+  prerequisite [x]
+  prerequisite [y]
+  recipe (@) [cmd $(X)]
+    variable X
+  recipe [a \
+	b]
+define
+  D
+<<
+a
+>>
+ifdef X
+  assignment
+    Z := [$(X)]
+      variable X
+endif

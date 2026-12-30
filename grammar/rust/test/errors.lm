@@ -1,0 +1,22 @@
+#
+# Parse each line of the input as a program, and print it with the parse error
+# it gives, or with ok.
+#
+
+include 'rust.lm'
+
+lex
+	token source_line / [^\n]* '\n' /
+end
+
+def source_lines
+	[source_line*]
+
+parse Lines: source_lines[ stdin ]
+for L: source_line in Lines {
+	parse P: program[ $L ]
+	if P
+		print( 'ok:    ', $L )
+	else
+		print( 'error: ', $L, '       ', error, '\n' )
+}

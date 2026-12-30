@@ -1,6 +1,7 @@
 COLM = ../../src/colm/colm
 
-# A tree, an ignore list or a string that a program loses fails its check.
+# A program that loses a tree, an ignore list or a string says so on stderr, and
+# still exits with 0. The checks read stderr with the output, so it fails them.
 export COLM_LEAK_CHECK = 1
 
 # Valid programs. For each, test/NAME.exp is the outline that javascript -t
@@ -23,14 +24,14 @@ check: $(PROGRAMS:%=check-%) check-snippets check-transform
 	@echo "all passed"
 
 $(PROGRAMS:%=check-%): check-%: javascript
-	./javascript -t < test/$*.js | diff -u test/$*.exp -
-	./javascript < test/$*.js | cmp - test/$*.js
+	./javascript -t < test/$*.js 2>&1 | diff -u test/$*.exp -
+	./javascript < test/$*.js 2>&1 | cmp - test/$*.js
 
 check-snippets: test/snippets
-	./test/snippets < test/snippets.txt
+	./test/snippets < test/snippets.txt 2>&1 | diff -u test/snippets.exp -
 
 check-transform: test/transform
-	./test/transform < test/transform.in | diff -u test/transform.exp -
+	./test/transform < test/transform.in 2>&1 | diff -u test/transform.exp -
 
 clean:
 	rm -f javascript javascript.c test/snippets test/snippets.c

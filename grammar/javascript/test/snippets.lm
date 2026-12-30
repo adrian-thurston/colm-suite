@@ -7,7 +7,8 @@
 #
 # The newline before the next === isn't part of the snippet. The tree of a good
 # one must print as the snippet, unless there are no tokens in it. Prints the
-# ones that don't do as they should, and exits with 1 if there are any.
+# ones that don't do as they should, and exits with 1 if there are any. If there
+# are none, it prints what is in snippets.exp.
 #
 include 'javascript.lm'
 
@@ -76,3 +77,5 @@ if ( Failed > 0 ) {
 	print( Failed, " of ", Count, " failed\n" )
 	exit( 1 )
 }
+
+print( "all as expected\n" )

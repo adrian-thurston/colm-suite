@@ -1,0 +1,15 @@
+#
+# Parses a Ruby program from stdin and prints it back. Exits with 1 when it
+# isn't one, with where the error is on stderr.
+#
+include 'ruby.lm'
+
+Ruby: ruby = new_ruby()
+parse P: ruby::program( Ruby )[ stdin ]
+
+if !P {
+	send stderr "[error]
+	exit( 1 )
+}
+
+print( P )

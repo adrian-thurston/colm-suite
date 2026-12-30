@@ -1,0 +1,699 @@
+## Test cases for the grammar. ../testruby.lm says how to read them.
+
+## Operators and their precedence
+a + b * c - d
+#=> <<a + <b * c>> - d>
+a - -b
+#=> <a - <- b>>
+-2 ** 2
+#=> <- 2 ** 2>
+-x ** 2
+#=> <- <x ** 2>>
+-2.abs
+#=> <<- 2> . abs>
+2 ** -1
+#=> <2 ** <- 1>>
+!a == b
+#=> <<! a> == b>
+not a == b
+#=> <not <a == b>>
+a <=> b
+#=> <a <=> b>
+a || b && c
+#=> <a || <b && c>>
+a or b and not c
+#=> <<a or b> and <not c>>
+a..b
+#=> <a .. b>
+(1..)
+#=> <( <1 ..> )>
+(..5)
+#=> <( <.. 5> )>
+a...b + 1
+#=> <a ... <b + 1>>
+a ? b : c ? d : e
+#=> <a ? b : <c ? d : e>>
+x ? y : z
+#=> <x ? y : z>
+x ? nil : 1
+#=> <x ? nil : 1>
+x ? 'a': 'b'
+#=> <x ? 'a' : 'b'>
+defined? a && b
+#=> <defined? <a && b>>
+defined?(a) && b
+#=> <<defined? ( a )> && b>
+a << b | c & ~d ^ e
+#=> <<<a << b> | <c & <~ d>>> ^ e>
+a =~ /x/ && b !~ /y/
+#=> <<a =~ </ x />> && <b !~ </ y />>>
+a == b == c
+#=> error at 1:7
+1 < 2 < 3
+#=> <<1 < 2> < 3>
+a +
+#=> error at 1:4
+
+## Assignment
+a = b = 1
+#=> <a = <b = 1>>
+a = b, *c
+#=> <a = <b , <* c>>>
+a, b = b, a
+#=> <<a , b> = <b , a>>
+a, (b, *c), d = 1, [2, 3], 4
+#=> <<a , <<( <b , <* c>> )> , d>> = <1 , <<[ <2 , 3> ]> , 4>>>
+a, b, = x
+#=> <<a , b ,> = x>
+*a, b = x
+#=> <<<* a> , b> = x>
+a.b, c[1], @d, @@e, $f, G, ::H = x
+#=> <<<a . b> , <<<<<<c [ 1 ]> , @d> , @@e> , $f> , G> , <:: H>>> = x>
+a += 1
+#=> <a += 1>
+a[1] ||= 2
+#=> <<a [ 1 ]> ||= 2>
+a&.b &&= c 1
+#=> <<a &. b> &&= <c 1>>
+Foo::Bar ||= 1
+#=> <<Foo :: Bar> ||= 1>
+a = b rescue c
+#=> <a = b rescue c>
+a += b 1 rescue 2
+#=> <a += <b 1> rescue 2>
+a, b = c rescue d
+#=> <<a , b> = c rescue d>
+a = b 1
+#=> <a = <b 1>>
+1 = a
+#=> error at 1:3
+
+## Calls
+foo
+#=> foo
+foo()
+#=> <foo <( )>>
+foo 1, 2
+#=> <foo <1 , 2>>
+foo(1, 2,)
+#=> <foo <( <1 , 2> , )>>
+foo.bar(1).baz 2
+#=> <<foo . bar <( 1 )>> . baz 2>
+foo&.bar
+#=> <foo &. bar>
+foo::bar 1
+#=> <foo :: bar 1>
+Foo::Bar
+#=> <Foo :: Bar>
+Foo::Bar()
+#=> <Foo :: Bar <( )>>
+foo.(1)
+#=> <foo . ( 1 )>
+foo.class.if.end
+#=> <<<foo . class> . if> . end>
+foo.bar = 1
+#=> <<foo . bar> = 1>
+foo[1, 2]
+#=> <foo [ <1 , 2> ]>
+foo [1, 2]
+#=> <foo <[ <1 , 2> ]>>
+foo (1), 2
+#=> <foo <<( 1 )> , 2>>
+foo (1).bar, 2
+#=> <foo <<<( 1 )> . bar> , 2>>
+foo(*a, k: 1, **b, &c)
+#=> <foo <( <<<<* a> , <k: 1>> , <** b>> , <& c>> )>>
+foo(a => 1, "b": 2, c:)
+#=> <foo <( <<<a => 1> , <<" b ":> 2>> , c:> )>>
+foo(a:, b:)
+#=> <foo <( <a: , b:> )>>
+foo a: 1 do end
+#=> <<foo <a: 1>> do end>
+foo bar 1, 2
+#=> <foo <bar <1 , 2>>>
+foo(*, **, &)
+#=> <foo <( <<* , **> , &> )>>
+super
+#=> super
+super()
+#=> <super <( )>>
+super 1, 2
+#=> <super <1 , 2>>
+yield 1
+#=> <yield 1>
+yield[1]
+#=> <yield [ 1 ]>
+return 1, 2
+#=> <return <1 , 2>>
+foo 1 2
+#=> error at 1:7
+foo(1
+#=> error at 1:6
+foo.&.bar
+#=> error at 1:5
+a.+ b
+#=> <a . + b>
+A::+(1)
+#=> <A :: + <( 1 )>>
+a { A::| }
+#=> <a <{ <A :: |> }>>
+p(foo 1 do end)
+#=> error at 1:8
+
+## A space can make an operator start an argument
+foo -1
+#=> <foo <- 1>>
+foo - 1
+#=> <foo - 1>
+foo-1
+#=> <foo - 1>
+foo = 1; foo -1
+#=> <<foo = 1> ; <foo - 1>>
+foo *a
+#=> <foo <* a>>
+foo * a
+#=> <foo * a>
+foo &a
+#=> <foo <& a>>
+foo ::A
+#=> <foo <:: A>>
+foo /1/
+#=> <foo </ 1 />>
+foo / 1 /2
+#=> <<foo / 1> / 2>
+foo %w[a]
+#=> <foo <%w[ a ]>>
+foo % a
+#=> <foo % a>
+foo ?a
+#=> <foo ?a>
+foo ? 1 : 2
+#=> <foo ? 1 : 2>
+foo !a
+#=> <foo <! a>>
+foo != a
+#=> <foo != a>
+foo <<A
+#=> error at 1:5
+foo = 1; foo [1]
+#=> <<foo = 1> ; <foo [ 1 ]>>
+foo %File.bar
+#=> error at 1:5
+
+## Blocks
+foo { 1 }
+#=> <foo <{ 1 }>>
+foo { |a| a }
+#=> <foo <{ <| a |> a }>>
+foo { |a, (b, *c), d = 1, *e, f:, g: 2, **h, &i| a }
+#=> <foo <{ <| <<<<<<<a , <( <b , <* c>> )>> , <d = 1>> , <* e>> , f:> , <g: 2>> , <** h>> , <& i>> |> a }>>
+foo { |a; b, c| a }
+#=> <foo <{ <| a <; <b , c>> |> a }>>
+foo { || 1 }
+#=> <foo <{ || 1 }>>
+foo do |a| a end
+#=> <foo <do <| a |> a end>>
+foo a { 1 }
+#=> <foo <a <{ 1 }>>>
+foo a do 1 end
+#=> <<foo a> do 1 end>
+foo (a) { 1 }
+#=> <foo <( a )> <{ 1 }>>
+foo a do 1 end.bar 2 do 3 end
+#=> <<<foo a> do 1 end> . bar 2 do 3 end>
+a = foo b do 1 end
+#=> <a = <<foo b> do 1 end>>
+return foo do 1 end
+#=> <return <foo <do 1 end>>>
+puts [1].map { |x| x + 1 }.join
+#=> <puts <<<<[ 1 ]> . map> <{ <| x |> <x + 1> }>> . join>>
+while foo bar do 1 end
+#=> <while <foo bar> do 1 end>
+foo[1] { 2 }
+#=> <<foo [ 1 ]> <{ 2 }>>
+foo do 1 rescue 2 end
+#=> <foo <do <1 rescue 2> end>>
+foo do
+  1
+rescue A, B => e
+  2
+ensure
+  3
+end
+#=> <foo <do <<1 \n> <rescue <A , B> <=> e> \n <2 \n>> <ensure <3 \n>>> end>>
+-> { 1 }
+#=> <-> <{ 1 }>>
+->(a, b = 1; c) { a }
+#=> <-> <( <a , <b = 1>> <; c> )> <{ a }>>
+-> a, b do a end
+#=> <-> <a , b> <do a end>>
+foo ->(x) do x end do 1 end
+#=> <<foo <-> <( x )> <do x end>>> do 1 end>
+{ |x| x }
+#=> error at 1:3
+super (a) { 1 }
+#=> error at 1:10
+
+## Hashes and arrays
+{}
+#=> <{ }>
+{ a: 1, "b": 2, "c#{d}": 3, :e => 4, **f }
+#=> <{ <<<<<a: 1> , <<" b ":> 2>> , <<" <c <#{ d }>> ":> 3>> , <:e => 4>> , <** f>> }>
+{ a:, b: }
+#=> <{ <a: , b:> }>
+{ if: 1, end: 2, A: 3 }
+#=> <{ <<<if: 1> , <end: 2>> , <A: 3>> }>
+{ :a=>1, :b==>2 }
+#=> <{ <<:a => 1> , <:b= => 2>> }>
+{ a=>1, b==c=>2 }
+#=> <{ <<a => 1> , <<b == c> => 2>> }>
+[1, *a, b: 2,]
+#=> <[ <<1 , <* a>> , <b: 2>> , ]>
+[
+  1,
+  2
+]
+#=> <[ <1 , 2> ]>
+[foo 1]
+#=> error at 1:5
+{ a: 1 b: 2 }
+#=> error at 1:8
+
+## Strings
+'a\'b' "c\"d"
+#=> <'a\'b' <" c\"d ">>
+"a#{b + "c#{d}"}e"
+#=> <" <a <<#{ <b + <" <c <#{ d }>> ">> }> e>> ">
+"#@a #@@b #$c #d"
+#=> <" <#@a <  <#@@b <  <#$c <  <# d>>>>>>> ">
+"#{}"
+#=> <" <#{ }> ">
+%q(a (b) #{c}) + %Q[a [b] #{c}] + %(d)
+#=> <<<%q( <a  <(b <) <  <# <{c }>>>>>> )> + <%Q[ <a  <[b <] <  <#{ c }>>>>> ]>> + <%( d )>>
+`ls #{a}`
+#=> <` <ls  <#{ a }>> `>
+%w[a b#{c} \] [d e]]
+#=> <%w[ <<<<a   <b <# <{ <c }>>>>>   \]>   <[ d>>   <e ]>> ]>
+%W[a b#{c}d #{e} f]
+#=> <%W[ <<<a   <b <<#{ c }> d>>>   <#{ e }>>   f> ]>
+%w[
+  a
+  b
+]
+#=> <%w[ \n   <a \n   b> \n ]>
+%i[a b]
+#=> <%i[ <a   b> ]>
+:a; :"a b"; :'c'; :"d#{e}"; :+; :[]=; :a?; :b=
+#=> <<<<<<<:a ; <:" a b ">> ; :'c'> ; <:" <d <#{ e }>> ">> ; :+> ; :[]=> ; :a?> ; :b=>
+?a + ?\n + ?\u{41}
+#=> <<?a + ?\n> + ?\u{41}>
+"a
+#=> error at 1:3
+%w[a b
+#=> error at 1:7
+%w[a b]c
+#=> error at 1:8
+
+## Regular expressions
+/a#{b}[\/]/mix
+#=> </ <a <<#{ b }> [\/]>> /mix>
+%r{a{1}/}i
+#=> <%r{ <a <{ <1 <} />>>> }i>
+a / b / c
+#=> <<a / b> / c>
+a = 1; a /b
+#=> <<a = 1> ; <a / b>>
+[/a/, /b/]
+#=> <[ <</ a /> , </ b />> ]>
+return /a/
+#=> <return </ a />>
+/a
+#=> error at 1:3
+
+## Numbers
+1_000 + 0x1f + 0b11 + 0o17 + 017 + 1.5e-3 + 2i + 3r + 1.5ri
+#=> <<<<<<<<1_000 + 0x1f> + 0b11> + 0o17> + 017> + 1.5e-3> + 2i> + 3r> + 1.5ri>
+1.foo
+#=> <1 . foo>
+1..2
+#=> <1 .. 2>
+1if a
+#=> <1 if a>
+1__0
+#=> error at 1:2
+
+## Here-documents
+<<A
+text #{b} #@c \n
+A
+#=> <<<<A <<text  <<#{ b }> <  <#@c <  <\n \n>>>>>> A>> \n>
+foo(<<A, <<-'B', 1).bar
+a
+A
+ b #{c}
+ B
+#=> <<<foo <( <<<<<A <a\n A\n>> , <<<-'B' < b #{c}\n  B>>> , 1> )>> . bar> \n>
+foo <<~A.lines do |x|
+  a
+    b
+A
+  x
+end
+#=> <<foo <<<<~A <<  a\n     b\n> A\n>> . lines>> do <| x |> <x \n> end>
+<<A + "x"
+#{<<B}
+b
+B
+a
+A
+#=> <<<<<A <<<#{ <<<B <b\n B\n>> }> <\n a\n>> A>> + <" x ">> \n>
+<<"A B"
+a
+A B
+#=> <<<<"A B" <a\n A B>> \n>
+<<A
+A foo
+ A
+A
+#=> <<<<A <<A foo\n  A\n> A>> \n>
+a <<b
+c
+b
+#=> <<a <<<b <c\n b>>> \n>
+a = 1; a <<b
+#=> <<a = 1> ; <a << b>>
+class << a; end
+#=> <class << a ; end>
+<<A
+a
+#=> error at 1:1
+<<A
+#{b
+A
+#=> error at 1:1
+
+## Line breaks
+a
+b
+#=> <a \n b>
+a; b;; c
+#=> <<a ; b> <; ;> c>
+a +
+  b
+#=> <a + b>
+a \
+  + b
+#=> <a + b>
+a
+  .b
+  # c
+  .d
+  &.e
+#=> <<<a . b> . d> &. e>
+a
+
+  .b
+#=> error at 3:3
+a
+  ..b
+#=> <a \n <.. b>>
+foo(
+  1,
+  2
+)
+#=> <foo <( <1 , 2> )>>
+foo a,
+  b
+#=> <foo <a , b>>
+foo a:
+  1
+#=> <foo <a: 1>>
+x = if a
+  1
+else
+  2
+end
+#=> <x = <if a \n <1 \n> <else <2 \n>> end>>
+a # b
+c # d
+#=> <a \n c>
+a
+=begin
+b
+=end
+c
+#=> <a \n c>
+a &&
+  # b
+  c
+#=> <a && c>
+
+## Conditions and loops
+if a then b end
+#=> <if a then b end>
+if a
+  1
+elsif b
+  2
+else
+  3
+end
+#=> <if a \n <1 \n> <elsif b \n <2 \n>> <else <3 \n>> end>
+unless a; b; else c; end
+#=> <unless a ; <b ;> <else <c ;>> end>
+a if b unless c while d
+#=> <<<a if b> unless c> while d>
+begin; a; end while b
+#=> <<begin <<; a> ;> end> while b>
+a if b rescue c
+#=> <<a if b> rescue c>
+while a do b end
+#=> <while a do b end>
+until a; b; end
+#=> <until a ; <b ;> end>
+for a, (b, c) in d do e end
+#=> <for <a , <( <b , c> )>> in d do e end>
+case a
+when 1, *b then 2
+when String
+  3
+else 4
+end
+#=> <case a \n <<when <1 , <* b>> then <2 \n>> <when String \n <3 \n>>> <else <4 \n>> end>
+case
+when a then 1
+end
+#=> <case <when a then <1 \n>> end>
+begin; 1; rescue A, *B => @c; 2; rescue; 3; else 4; ensure 5; end
+#=> <begin <<<; 1> ;> <<rescue <A , <* B>> <=> @c> ; <2 ;>> <rescue ; <3 ;>>> <else <4 ;>> <ensure <5 ;>>> end>
+break if a; next 1 if b; redo; retry
+#=> <<<<break if a> ; <<next 1> if b>> ; redo> ; retry>
+BEGIN { a }
+#=> <BEGIN { a }>
+END { a }
+#=> <END { a }>
+if a
+#=> error at 1:5
+if a b end
+#=> error at 1:7
+case a end
+#=> error at 1:7
+a end
+#=> error at 1:2
+
+## Pattern matching
+case a
+in 1 | nil | "b" => c
+  1
+in [Integer => d, *, e] if d > 1
+  2
+in [*, 3, *f] unless f
+  3
+in {g: 1, h:, "i": 2, **j}
+  4
+in {k: 1, **nil}
+  5
+in Foo(l:, m: ^c)
+  6
+in Foo::Bar[1, 2]
+  7
+in ^(1 + 2) | ^@n
+  8
+in ..5 | 6.. | 7..8
+  9
+in {}
+  10
+in []
+  11
+in -> { _1 }
+  12
+end
+#=> <case a \n <<in <<<1 | nil> | <" b ">> => c> \n <1 \n>> <<in <[ <<<Integer => d> , *> , e> ]> <if <d > 1>> \n <2 \n>> <<in <[ <<* , 3> , <* f>> ]> <unless f> \n <3 \n>> <<in <{ <<<<g: 1> , h:> , <<" i ":> 2>> , <** j>> }> \n <4 \n>> <<in <{ <<k: 1> , <** nil>> }> \n <5 \n>> <<in <Foo ( <l: , <m: <^ c>>> )> \n <6 \n>> <<in <<Foo :: Bar> [ <1 , 2> ]> \n <7 \n>> <<in <<^ ( <1 + 2> )> | <^ @n>> \n <8 \n>> <<in <<<.. 5> | <6 ..>> | <7 .. 8>> \n <9 \n>> <<in <{ }> \n <10 \n>> <<in <[ ]> \n <11 \n>> <in <-> <{ _1 }>> \n <12 \n>>>>>>>>>>>>> end>
+case a
+in b, *c
+  1
+in d:, e: 1
+  2
+end
+#=> <case a \n <<in <b , <* c>> \n <1 \n>> <in <d: , <e: 1>> \n <2 \n>>> end>
+a => {b:}
+#=> <a => <{ b: }>>
+a in [Integer, *]
+#=> <a in <[ <Integer , *> ]>>
+case 1
+in 2 when 3
+end
+#=> error at 2:5
+
+## Methods
+def a; end
+#=> <<def a> ; end>
+def a(b, (c, d), e = 1, *f, g, h:, i: 2, **j, &k) = b
+#=> <<def a> <( <<<<<<<<b , <( <c , d> )>> , <e = 1>> , <* f>> , g> , h:> , <i: 2>> , <** j>> , <& k>> )> = b>
+def a b, c = 1
+  b
+end
+#=> <<def a> <b , <c = 1>> \n <b \n> end>
+def a b = c()
+  b
+end
+#=> <<def a> <b = <c <( )>>> \n <b \n> end>
+def a b:
+  b
+end
+#=> <<def a> b: \n <b \n> end>
+def a(...) = b(...)
+#=> <<def a> <( ... )> = <b <( ... )>>>
+def a(*, **, &) = b(*, **, &)
+#=> <<def a> <( <<* , **> , &> )> = <b <( <<* , **> , &> )>>>
+def a(**nil) end
+#=> <<def a> <( <** nil> )> end>
+def self.a() end
+#=> <<def self . a> <( )> end>
+def self
+  .a() end
+#=> <<def self . a> <( )> end>
+def (a.b).c; end
+#=> <<def ( <a . b> ) . c> ; end>
+def a.b=(c); end
+#=> <<def a . b=> <( c )> ; end>
+def ==(a) true end
+#=> <<def ==> <( a )> true end>
+def -@; end
+#=> <<def -@> ; end>
+def [](a) a end
+#=> <<def []> <( a )> a end>
+def `(a) a end
+#=> <<def `> <( a )> a end>
+def end; end
+#=> <<def end> ; end>
+def self.if = 1
+#=> <<def self . if> = 1>
+def a = b 1
+#=> <<def a> = <b 1>>
+private def a = b 1
+#=> error at 1:18
+def a() = b rescue c
+#=> <<def a> <( )> = b rescue c>
+def a
+  ::B
+rescue
+  1
+else
+  2
+ensure
+  3
+end
+#=> <<def a> \n <<<:: B> \n> <rescue \n <1 \n>> <else <2 \n>> <ensure <3 \n>>> end>
+alias a b
+#=> <alias a b>
+alias :a? b=
+#=> <alias :a? b=>
+alias $a $b
+#=> <alias $a $b>
+undef a, :b, c=, []
+#=> <undef <<<a , :b> , c=> , []>>
+def a(b, 1) end
+#=> error at 1:10
+def def.a; end
+#=> error at 1:5
+
+## Classes and modules
+class A; end
+#=> <class A ; end>
+class A < B
+  C = 1
+  attr_reader :d
+end
+#=> <class A << B \n> <<<C = 1> \n <attr_reader :d>> \n> end>
+class A::B < C.new(1); end
+#=> <class <A :: B> << <C . new <( 1 )>> ;> end>
+class ::A; end
+#=> <class <:: A> ; end>
+class << self
+  a
+end
+#=> <class << self \n <a \n> end>
+module A::B
+  a
+end
+#=> <module <A :: B> <<\n a> \n> end>
+class a; end
+#=> error at 1:8
+class A
+#=> error at 1:8
+
+## A name is a method's until it is assigned
+a [1]
+#=> <a <[ 1 ]>>
+a = 1; a [1]
+#=> <<a = 1> ; <a [ 1 ]>>
+def b(a) a [1] end; a [1]
+#=> <<<def b> <( a )> <a [ 1 ]> end> ; <a <[ 1 ]>>>
+b { |a| a [1] }; a [1]
+#=> <<b <{ <| a |> <a [ 1 ]> }>> ; <a <[ 1 ]>>>
+a = 1; b { a [1] }
+#=> <<a = 1> ; <b <{ <a [ 1 ]> }>>>
+a = 1; def b; a [1] end
+#=> <<a = 1> ; <<def b> ; <a <[ 1 ]>> end>>
+if a = 1 then a -1 end
+#=> <if <a = 1> then <a - 1> end>
+for a in b do a -1 end
+#=> <for a in b do <a - 1> end>
+begin; rescue => a; a -1; end
+#=> <begin <; <rescue <=> a> ; <<a - 1> ;>>> end>
+a, b = 1; b -1
+#=> <<<a , b> = 1> ; <b - 1>>
+case b; in {a:}; a -1; end
+#=> <case b ; <in <{ a: }> ; <<a - 1> ;>> end>
+a = 1 if a -1
+#=> <<a = 1> if <a - 1>>
+
+## Comments and the end of the program
+# a
+#=> # a
+# a
+
+=begin
+b
+=end
+#=> # a\n\n=begin\nb\n=end
+a # b
+
+# c
+#=> <a \n>
+a
+__END__
+) b
+#=> <a \n__END__\n) b>
+a; __END__
+b
+#=> <<a ; __END__> \n b>
+)
+#=> error at 1:1
+__END__
+a (
+#=> __END__\na (
+# a
+__END__
+#=> <# a\n __END__>

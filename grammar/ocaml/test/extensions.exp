@@ -1,0 +1,106 @@
+[@@@a]
+[@@@a.b.c let x = 1 let y = 2]
+let x = 1
+let y = 2
+[%%a]
+[%%a x y; z]
+  seq_expr: [x y] [;] [z]
+  expr_app: [x] [y]
+x y; z
+  seq_expr: [x y] [;] [z]
+  expr_app: [x] [y]
+[%%a type t = int] [@@b]
+type t = int
+[%%a: int -> int]
+  function_type: [int] [->] [int]
+[%%a? Some x when x > 0]
+  expr_rel: [x] [>] [0]
+  pattern_app: [Some] [x]
+[%%a: val x : int type t]
+val x : int
+type t
+{%%a|a string|}
+{%%a.b id|a |} string|id}
+let x = 1 [@@a] [@@b "c"]
+"c"
+let[@a] x = 1 [@@b]
+let%a x = 1
+let%a[@b] rec x = 1 and[@c] y = 2 [@@d]
+let x = [%a] + [%a.b x] + {%a|s|} + {%a id|s|id}
+  expr_add: [[%a] + [%a.b x] + {%a|s|}] [+] [{%a id|s|id}]
+  expr_add: [[%a] + [%a.b x]] [+] [{%a|s|}]
+  expr_add: [[%a]] [+] [[%a.b x]]
+x
+let x = let%a y = 1 in let[@b] z = 2 in y
+  let_expr: [let%a y = 1] [in] [let[@b] z = 2 in y]
+  let_expr: [let[@b] z = 2] [in] [y]
+let x = (fun%a x -> x), (function%a x -> x), (fun[@b] x -> x)
+  expr_tuple: [(fun%a x -> x)] [,] [(function%a x -> x), (fun[@b] x -> x)]
+  fun_expr: [fun] [%a] [x] [->] [x]
+  fun_expr: [fun] [[@b]] [x] [->] [x]
+  match_case: [x] [->] [x]
+let x = (match%a x with y -> z), (try%a x with y -> z), (if%a x then y else z)
+  expr_tuple: [(match%a x with y -> z)] [,] [(try%a x with y -> z), (if%a x then y else z)]
+  match_case: [y] [->] [z]
+  match_case: [y] [->] [z]
+  if_expr: [if] [%a] [x] [then] [y] [else] [z]
+let x = while%a x do y done; for%a i = 1 to 2 do y done; begin%a x end
+  seq_expr: [while%a x do y done] [;] [for%a i = 1 to 2 do y done; begin%a x end]
+  seq_expr: [for%a i = 1 to 2 do y done] [;] [begin%a x end]
+let x = assert%a x, lazy%a x, new%a c, object%a end, (module%a M)
+  expr_tuple: [assert%a x] [,] [lazy%a x, new%a c, object%a end, (module%a M)]
+  expr_app: [assert] [%a] [x]
+  expr_app: [lazy] [%a] [x]
+let x = let open%a M in let module%a N = M in let exception%a E in x
+  let_expr: [let] [open] [%a] [M] [in] [let module%a N = M in let exception%a E in x]
+  let_expr: [let] [module] [%a] [N] [= M] [in] [let exception%a E in x]
+  let_expr: [let] [exception] [%a] [E] [in] [x]
+let x = a ;%a b
+  seq_expr: [a] [;] [%a] [b]
+let x = x [@a] [@b], (x [@a]) y, f x y [@a], (x : t [@a])
+  expr_tuple: [x [@a] [@b]] [,] [(x [@a]) y, f x y [@a], (x : t [@a])]
+  attr_expr: [x [@a]] [[@b]]
+  attr_expr: [x] [[@a]]
+  attr_expr: [x] [[@a]]
+  attr_expr: [f x y] [[@a]]
+  expr_app: [(x [@a])] [y]
+  expr_app: [f] [x y]
+  core_type: [t] [[@a]]
+let x = x [@a 1 + 2] [@a: int] [@a? _] [@a type t] [@if x] [@and.type]
+  attr_expr: [x [@a 1 + 2] [@a: int] [@a? _] [@a type t] [@if x]] [[@and.type]]
+  attr_expr: [x [@a 1 + 2] [@a: int] [@a? _] [@a type t]] [[@if x]]
+  attr_expr: [x [@a 1 + 2] [@a: int] [@a? _]] [[@a type t]]
+  attr_expr: [x [@a 1 + 2] [@a: int]] [[@a? _]]
+  attr_expr: [x [@a 1 + 2]] [[@a: int]]
+  attr_expr: [x] [[@a 1 + 2]]
+  expr_add: [1] [+] [2]
+1 + 2
+  expr_add: [1] [+] [2]
+type t
+x
+let x = f (x [@a]) (fun x -> y [@b]) [@c]
+  attr_expr: [f (x [@a]) (fun x -> y [@b])] [[@c]]
+  attr_expr: [x] [[@a]]
+  attr_expr: [y] [[@b]]
+  fun_expr: [fun] [x] [->] [y [@b]]
+  expr_app: [f] [(x [@a]) (fun x -> y [@b])]
+type%a t = int
+type[@a] t = int [@@b] and[@c] u = int
+module%a M = N
+module M = N [@a] [@@b]
+  module_app: [N] [[@a]]
+module type%a S = T
+open%a M
+include%a M
+exception%a E
+external%a f : int = "f"
+class%a c = d
+class c = d [@a] [@@b]
+  class_app: [d] [[@a]]
+class c = [%a]
+type t = A of int [@b] | B [@a] | C [@@c]
+  constr_decl: [A] [of int] [[@b]]
+  constr_decl: [B] [[@a]]
+type t = { x : int [@a]; y : int; [@b] }
+  field_decl: [x] [:] [int] [[@a]]
+  field_decl: [y] [:] [int]

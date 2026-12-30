@@ -1,0 +1,47 @@
+let
+let x
+let x = in
+let x = (a]
+let x = [a}
+let x = 1 +;;
+let x = f ~a:;;
+let x = if (a)else b
+let x = match a with
+let x = a;; ; b
+let x = 1abc
+let x = 1_000z.
+let x = a.1
+let x = 'ab'
+let x = "abc
+let x = {|abc
+let x = {a|b|} c
+let x = (* abc
+let x = ?
+let x = fun -> 1
+let x = a < b >
+let x = { a = 1; b = }
+let x = {1}
+let x = begin (a))
+let x = a := let
+let x = 1;; #use "x"
+let f ~(x, y) = 1
+let val = 1
+type t = A of
+type t = { x }
+type t = int|
+type(T) = int
+type t = <x : int
+type t = x:int
+type t = 'a*
+type t = [ `A | ]
+type t := int
+type t = A B
+module M = struct let x = 1
+module M : sig = N
+module M(x) = N
+module type S = sig let x = 1 end
+class c = object method m :(int)end
+class c = object val x end
+open(m)
+external f :
+val x

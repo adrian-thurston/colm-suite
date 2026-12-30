@@ -1,0 +1,187 @@
+case a
+  item
+    pattern b
+    command
+      name c
+    ;;
+case
+  variable $a
+  item
+    pattern b
+    pattern c
+    command
+      name d
+    ;;
+  item
+    pattern e
+    command
+      name f
+    command
+      name g
+    ;;
+  item
+    pattern
+      double "
+        text h i
+    pattern
+      variable $j
+    pattern k*[!l]
+    ;;
+  item
+    pattern *
+    command
+      name m
+    command
+      name n
+case a
+case a
+  item
+    pattern b
+case a
+  item
+    pattern b
+    command
+      name c
+case a
+  item
+    pattern b
+    command
+      name c
+case a
+  item
+    pattern b
+    subshell
+      command
+        name c
+case a
+  item
+    pattern b
+    command
+      name c
+    ;&
+  item
+    pattern d
+    command
+      name e
+    ;;&
+  item
+    pattern f
+    command
+      name g
+    ;;
+case a
+  item
+    pattern b
+    command
+      name c
+    ;;
+case a
+  item
+    pattern if
+    command
+      name b
+    ;;
+  item
+    pattern in
+    command
+      name c
+    ;;
+  item
+    pattern do
+    command
+      name d
+    ;;
+case a
+  item
+    pattern
+      glob @(
+        text b
+        text |
+        text c
+    command
+      name d
+    ;;
+  item
+    pattern ?
+    command
+      name e
+    ;;
+  item
+    pattern
+      text -
+      text *
+    pattern --
+    command
+      name f
+    ;;
+  item
+    pattern [0-9]
+    command
+      name g
+    ;;
+case a
+  item
+    pattern a#b
+    command
+      name c
+    ;;
+  item
+    pattern f
+    command
+      name g
+    ;;
+case
+  double "
+    variable $a
+    variable $b
+  item
+    pattern
+      text *
+      double "
+        variable $c
+      text *
+    command
+      name d
+    ;;
+  item
+    pattern
+      single ''
+    command
+      name e
+    ;;
+  item
+    pattern ~
+    command
+      name f
+    ;;
+  redirect > g
+case a
+  item
+    pattern b
+    if
+      command
+        name c
+    then
+      command
+        name d
+    ;;
+  item
+    pattern e
+    for f
+      in
+        word g
+    do
+      command
+        name h
+case a
+  item
+    pattern b
+    command
+      name c
+    &
+    ;;
+  item
+    pattern d
+    command
+      name e
+    &

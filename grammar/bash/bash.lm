@@ -1,0 +1,1491 @@
+#
+# A grammar for bash.
+#
+#	include 'bash.lm'
+#
+#	parse Script: bash::script( new bash() )[ stdin ]
+#
+# Printing the tree gives back the input, with its comments and here-documents.
+# The lists in the defs have labels, for loops that don't go into the commands of
+# a command substitution:
+#
+#	for A: bash::argument in repeat( C.Args )
+#
+# The lists with <+ and <* are left recursive, and repeat doesn't work for those
+# (issue #820). See show_statements in outline.lm for how to go through one.
+#
+# How it differs from bash
+# ------------------------
+#
+# * Extended globs, such as @(a|b), are always on.
+#
+# * Arithmetic and parameter expansions are parsed. Bash finds an error in one
+#   only when it runs it, so a script with $((1 +)) or ${a b} is good to bash as
+#   long as it doesn't get there. Here it's an error.
+#
+# * The parentheses in $((...)) and ((...)) can nest up to six deep, and the
+#   brackets in the subscript of an assignment up to two deep. Deeper ones are
+#   read as subshells, and as a command name.
+#
+# * A backslash and a newline can be in a word, or between words, but not in the
+#   middle of an operator.
+#
+# * An array can be assigned only in an assignment, or an argument to declare,
+#   typeset, local, export and readonly, and not to eval, alias or let.
+#
+# * The word esac can't be a pattern. Bash takes it as one in (esac).
+#
+# * A here-document in a command substitution has to end before the line with the
+#   closing parenthesis.
+#
+# * The locations of what is in backquotes are relative to the first backquote.
+#
+# How it works
+# ------------
+#
+# What a character means in bash depends on where it is, so there is a lexical
+# region for each place: the start of a command, its arguments, the middle of a
+# word, the inside of double quotes, and so on. The parser's state picks the
+# regions to scan with. That is what makes `if' a keyword in `if a', and a word
+# in `echo if'.
+#
+# Blanks separate words, so the regions can't just ignore them. They are ignored
+# after a token that can't be followed by more of the same word: one without
+# `-ni', in a region that has an ignore. In such a region every token has `ni-',
+# which keeps the scanner from ignoring anything in front of a token.
+#
+# A word is made of pieces with nothing between them. It ends with word_end, a
+# token with no text, which the scanner sends when what comes next can't be a
+# part of the word. At the end of the input there is nothing to scan, and the
+# word ends with at_eof.
+#
+# When a state has more than one region, colm tries them in turn. If the parser
+# can't take the token that one finds, it goes on to the next. Three things
+# follow:
+#
+# * The parser must have only one way through a script. If it had two, then
+#   finding an error could take time exponential in the size of the input. Where
+#   the patterns of two regions overlap, one has a token with a name that ends
+#   in _not. No def uses it, so it sends the scanner on to the other region.
+#
+# * A token action is final. A token that an action pushes doesn't go back to
+#   the next region. So an action is only on a token of a region that is right
+#   whenever it matches.
+#
+# * The tables are LALR, so a state has the regions of all the places its
+#   productions are used in. After the last token of a def that is used inside
+#   and outside double quotes, both sets of regions are tried. This is why there
+#   is more than one def for the expansions, such as part and double_part.
+#
+# Of the regions that can follow a def, colm tries the ones that come first in
+# this file first. The order matters where a comment says so.
+#
+
+# For the token actions, to take apart text that a token has matched.
+namespace bash_text
+	# The delimiter of a here-document.
+	lex
+		token delim_plain  /[^'"\\]+/
+		token delim_single /"'" [^']* "'"/
+		token delim_double /'"' ( [^"\\] | '\\' any )* '"'/
+		token delim_escape /'\\' any/
+	end
+
+	def delim_part
+		[delim_plain] | [delim_single] | [delim_double] | [delim_escape]
+
+	def delim
+		[delim_part*]
+
+	str unquote( Text: str )
+	{
+		Result: str = ""
+		parse D: delim[ Text ]
+		for P: delim_part in D {
+			S: str = $P
+			if P.delim_plain
+				Result = Result + S
+			elsif P.delim_escape {
+				# A backslash and a newline are nothing at all.
+				if S != "\\\n"
+					Result = Result + suffix( S, 1 )
+			}
+			else
+				Result = Result + prefix( suffix( S, 1 ), S.length - 2 )
+		}
+		return Result
+	}
+
+	# The text in backquotes.
+	lex
+		token command_text   /[^\\]+/
+		token command_escape /'\\' [$`\\]/
+		token command_quote  /'\\"'/
+		token command_other  /'\\' ( any - [$`\\"] )/
+	end
+
+	def command_part
+		[command_text] | [command_escape] | [command_quote] | [command_other]
+
+	def command
+		[command_part*]
+
+	# In double quotes, \" is an escape too.
+	str unbackquote( Text: str, InDouble: bool )
+	{
+		Result: str = ""
+		parse C: command[ prefix( suffix( Text, 1 ), Text.length - 2 ) ]
+		for P: command_part in C {
+			S: str = $P
+			if P.command_escape || ( P.command_quote && InDouble )
+				Result = Result + suffix( S, 1 )
+			else
+				Result = Result + S
+		}
+		return Result
+	}
+end
+
+context bash
+	#
+	# Data
+	#
+
+	# A here-document whose body has not been read yet.
+	struct here
+		Delim: str
+		Quoted: bool
+		Strip: bool
+
+		# It's the last of those that start on its line.
+		Last: bool
+	end
+
+	# Those that the current line has started. Their bodies come after its newline.
+	Pending: list<here>
+
+	# Those being read, the innermost first. A here-document can have a command
+	# substitution in it, with a here-document of its own.
+	Active: list<here>
+
+	# The last here-document operator was <<-.
+	HereStrip: bool
+
+	# The scanner has reached the end of the input.
+	AtEof: bool
+
+	#
+	# Patterns
+	#
+
+	rl name   /[A-Za-z_] [A-Za-z_0-9]*/
+	rl blank  /( [ \t] | '\\\n' )+/
+	rl white  /( [ \t\n] | '\\\n' )+/
+	rl remark /'#' [^\n]*/
+
+	rl single_quoted /"'" [^']* "'"/
+	rl double_quoted /'"' ( [^"\\] | '\\' any )* '"'/
+
+	# The start of an extended glob, and the characters that can start one.
+	rl glob_char /[?*+@!]/
+	rl glob_open /glob_char '('/
+
+	# Text in a word that is not quoted, and not an expansion. It doesn't end with
+	# a character that could start an extended glob, unless it's only that
+	# character. The first pattern is for the start of a word, where a hash
+	# starts a comment.
+	rl lit_char  /[^ \t\n|&;()<>$`"'\\?*+@!] | '\\' any/
+	rl lit_first /[^ \t\n|&;()<>$`"'\\?*+@!#] | '\\' [^\n]/
+	rl lit_rest  /( lit_char | glob_char+ lit_char )*/
+	rl lit       /( lit_first | glob_char+ lit_char ) lit_rest | glob_char/
+	rl lit_more  /( lit_char | glob_char+ lit_char ) lit_rest | glob_char/
+
+	# Digits, or a name in braces, are a part of the redirection that follows.
+	rl io_prefix /( [0-9]+ | '{' name '}' ) [<>]/
+
+	# A subscript, with brackets nested up to two deep in it.
+	rl sub_char /[^\[\]"'\\\n] | '\\' any | single_quoted | double_quoted/
+	rl sub_1    /sub_char | '[' sub_char* ']'/
+	rl sub_2    /sub_char | '[' sub_1* ']'/
+	rl sub_text /'[' sub_2+ ']'/
+
+	rl assign_start /name sub_text? '+'? '='/
+
+	# An arithmetic command, or an arithmetic expansion without the $. As bash
+	# does, this looks for the two closing parentheses together to tell these from
+	# nested subshells. The parentheses inside can nest up to six deep.
+	rl arith_char /[^()"'\\] | '\\' any | single_quoted | double_quoted/
+	rl arith_1    /arith_char | '(' arith_char* ')'/
+	rl arith_2    /arith_char | '(' arith_1* ')'/
+	rl arith_3    /arith_char | '(' arith_2* ')'/
+	rl arith_4    /arith_char | '(' arith_3* ')'/
+	rl arith_5    /arith_char | '(' arith_4* ')'/
+	rl arith_6    /arith_char | '(' arith_5* ')'/
+	rl arith_text /'((' arith_6* '))'/
+
+	rl keyword /
+		'if' | 'then' | 'elif' | 'else' | 'fi' | 'while' | 'until' | 'for' |
+		'select' | 'do' | 'done' | 'case' | 'esac' | 'function' | 'time' |
+		'coproc' | '{' | '}' | '!' | '[[' |
+		'declare' | 'typeset' | 'local' | 'export' | 'readonly'
+	/
+
+	#
+	# The rest of a word. This must be the first region, as a word can end where
+	# there is a newline, and then its action must run before the action of nl.
+	#
+	lex
+		token more_lit /lit_more/
+		token more_not /glob_open/
+
+		# What can't be in a word. Leave it there. A process substitution can be a
+		# part of a word.
+		token word_end_text /[ \t\n|&;()] | [<>] [^(]/
+		{
+			input->push( make_token( typeid<word_end>, "" ) )
+		}
+
+		preeof { AtEof = true }
+	end
+
+	lex
+		ignore word_blank /blank/
+		ignore word_comment /remark/
+
+		token word_end ni- //
+	end
+
+	# Nothing, but only at the end of the input. Only the first region of a state
+	# runs its preeof block, and not if its tokens have `ni-'. So each region that
+	# can be the first where this is has a block, and no `ni-'.
+	def at_eof
+		[]
+		{
+			if !AtEof
+				reject
+		}
+
+	#
+	# A line of a here-document. This has to be before the regions that can follow
+	# a here-document, since one can end at the end of the input.
+	#
+	lex
+		token here_text /( [^$`\\\n] | '\\' any )+ | '$'/
+		token here_newline /'\n'/
+		token here_not /'$' [A-Za-z_0-9*@#?\-$!{(\[]/
+
+		preeof { AtEof = true }
+	end
+
+	#
+	# Double quotes
+	#
+	lex
+		token double_text /( [^"$`\\] | '\\' any )+ | '$'/
+		token double_close /'"'/
+		token double_not /'$' [A-Za-z_0-9*@#?\-$!{(\[]/
+
+		token double_backquoted
+			Script: script
+			/'`' ( [^`\\] | '\\' any )* '`'/
+			{
+				Text: str = input->pull( match_length )
+				parse S: script( new bash() )[ bash_text::unbackquote( Text, true ) ]
+				input->push( make_token( typeid<double_backquoted>, Text, S ) )
+			}
+	end
+
+	#
+	# The inside of brackets, braces and the parentheses of patterns.
+	#
+	lex
+		token raw_text /( [^\[\](){}/|$`"'\\] | '{' | '\\' any )+/
+		token raw_slash /'/'/
+		token raw_bar /'|'/
+		token raw_paren /'('/
+		token raw_paren_end /')'/
+		token raw_bracket /'['/
+		token raw_bracket_end /']'/
+		token raw_brace_end /'}'/
+		token raw_quote /"'"/
+	end
+
+	#
+	# The first piece of a word
+	#
+
+	# An argument, and any other word that has no special forms.
+	lex
+		token arg_not /glob_open | io_prefix/
+		token arg_lit /lit/
+	end
+
+	# An argument to declare and the like.
+	lex
+		token decl_not /glob_open | io_prefix | assign_start | assign_start lit_more/
+		token decl_lit /lit/
+	end
+
+	#
+	# Expansions
+	#
+	lex
+		token variable /'$' ( name | [0-9] | [*@#?\-$!] )/
+		token param_open /'${'/
+
+		# On its own, a dollar sign is text.
+		token dollar /'$'/
+
+		token expansion_not /'$' [(\["'] | '${' [ \t\n|]/
+
+		# This is the first region after a line of a here-document.
+		preeof { AtEof = true }
+	end
+
+	lex
+		ignore command_sub_blank /blank/
+		ignore command_sub_comment /remark/
+
+		token command_sub_open ni- /'$('/
+		token brace_command_sub_open ni- /'${' [ \t\n|]/
+		token command_sub_not ni- /'$' arith_text/
+	end
+
+	lex
+		ignore arith_sub_white /white/
+
+		token arith_sub_open ni- /'$(('/
+		token old_arith_sub_open ni- /'$['/
+	end
+
+	lex
+		# The commands are in Script, since the text has escapes that the commands
+		# don't have. Bash parses them only when it runs them, so an error in them
+		# isn't an error in the script. Then Script is nil.
+		token backquoted
+			Script: script
+			/'`' ( [^`\\] | '\\' any )* '`'/
+			{
+				Text: str = input->pull( match_length )
+				parse S: script( new bash() )[ bash_text::unbackquote( Text, false ) ]
+				input->push( make_token( typeid<backquoted>, Text, S ) )
+			}
+	end
+
+	#
+	# Quotes
+	#
+	lex
+		token single_string /single_quoted/
+		token ansi_string /"$'" ( [^'\\] | '\\' any )* "'"/
+
+		# With the $, the string is translated.
+		token double_open /'"' | '$"'/
+	end
+
+	lex
+		ignore process_blank /blank/
+		ignore process_comment /remark/
+
+		token process_sub_open ni- /[<>] '('/
+	end
+
+	lex
+		token glob_open_paren /glob_open/
+	end
+
+	# The end of a command substitution or a process substitution. More of the
+	# word can follow, so this can't ignore blanks, as PCLOSE does.
+	lex
+		token sub_command_close /')'/
+	end
+
+	lex
+		token brace_command_close /'}'/
+	end
+
+	#
+	# Parameter expansions
+	#
+	lex
+		token param_name /name | [0-9]+ | [*@?\-$!#]/
+
+		# In front of a parameter # is for its length, and ! for indirection. On
+		# their own they are parameters too.
+		token param_length /'#' [A-Za-z_0-9*@] | '#' [?\-$!#] '}'/
+		{
+			input->push( make_token( typeid<param_length>, input->pull( 1 ) ) )
+		}
+
+		token param_indirect /'!' [A-Za-z_0-9*@#?]/
+		{
+			input->push( make_token( typeid<param_indirect>, input->pull( 1 ) ) )
+		}
+	end
+
+	lex
+		ignore param_op_white /white/
+
+		token param_default_op ni- /':'? [\-=?+]/ -ni
+		token param_trim_op ni- /'#' | '##' | '%' | '%%'/ -ni
+		token param_replace_op ni- /'/' | '//' | '/#' | '/%'/ -ni
+		token param_case_op ni- /'^' | '^^' | ',' | ',,' | '~' | '~~'/ -ni
+		token param_transform_op ni- /'@' [A-Za-z]/ -ni
+
+		# With !, the names that have a prefix.
+		token param_names_op ni- /[*@]/ -ni
+
+		token param_slice_op ni- /':'/
+	end
+
+	lex
+		token subscript_open /'['/
+	end
+
+	#
+	# Here-documents
+	#
+	lex
+		ignore here_blank /blank/
+		ignore here_comment /remark/
+
+		# There are no expansions in the delimiter, so a $ is text.
+		token here_delim ni-
+			/( [^ \t\n|&;()<>"'\\] | '\\' any | single_quoted | double_quoted )+/
+			{
+				Text: str = input->pull( match_length )
+
+				new H: here()
+				H->Delim = bash_text::unquote( Text )
+				H->Quoted = H->Delim != Text
+				H->Strip = HereStrip
+				H->Last = false
+
+				if !Pending
+					Pending = new list<here>()
+				Pending->push_tail( H )
+
+				input->push( make_token( typeid<here_delim>, Text ) )
+			}
+	end
+
+	# These come from the actions of nl and here_line_text. The last line has the
+	# newline after the delimiter, so what follows it is the start of a line.
+	lex
+		ignore here_close_blank /blank/
+		ignore here_close_comment /remark/
+
+		token here_open ni- // -ni
+		token here_close ni- //
+	end
+
+	# The start of a line.
+	lex
+		token here_line_open //
+		token here_raw_line //
+
+		token here_line_text /[^\n]* '\n' | [^\n]+/
+		{
+			H: here = Active->head
+
+			Line: str = match_text
+			if suffix( Line, Line.length - 1 ) == "\n"
+				Line = prefix( Line, Line.length - 1 )
+			if H->Strip {
+				while Line.length > 0 && prefix( Line, 1 ) == "\t"
+					Line = suffix( Line, 1 )
+			}
+
+			if Line == H->Delim {
+				Text: str = input->pull( match_length )
+				Active->pop_head()
+				if !H->Last
+					input->push( make_token( typeid<here_open>, "" ) )
+				input->push( make_token( typeid<here_close>, Text ) )
+			}
+			elsif H->Quoted {
+				Text: str = input->pull( match_length )
+				input->push( make_token( typeid<here_raw_line>, Text ) )
+			}
+			else {
+				# Leave the line for the region of here_text.
+				input->push( make_token( typeid<here_line_open>, "" ) )
+			}
+		}
+
+		preeof { AtEof = true }
+	end
+
+	#
+	# Newlines and operators
+	#
+	lex
+		ignore op_blank /blank/
+		ignore comment /remark/
+
+		# This takes the blank lines after it too, unless a here-document starts on
+		# the next line.
+		token nl ni- /'\n' ( [ \t]* '\n' )*/
+		{
+			if Pending && Pending->length > 0 {
+				if !Active
+					Active = new list<here>()
+
+				Text: str = input->pull( 1 )
+				Pending->tail->Last = true
+				while Pending->length > 0
+					Active->push_head( Pending->pop_tail() )
+
+				input->push( make_token( typeid<here_open>, "" ) )
+				input->push( make_token( typeid<nl>, Text ) )
+			}
+			else
+				input->push( make_token( typeid<nl>, input->pull( match_length ) ) )
+		}
+
+		token SEMI ni- /';'/
+		token AMP ni- /'&'/
+		token AND ni- /'&&'/
+		token OR ni- /'||'/
+		token PIPE ni- /'|'/
+		token PIPE_AMP ni- /'|&'/
+		token SEMI_SEMI ni- /';;'/
+		token SEMI_AMP ni- /';&'/
+		token SEMI_SEMI_AMP ni- /';;&'/
+		token POPEN ni- /'('/
+		token PCLOSE ni- /')'/
+
+		token LT ni- /'<'/
+		token GT ni- /'>'/
+		token GT_GT ni- /'>>'/
+		token GT_PIPE ni- /'>|'/
+		token LT_GT ni- /'<>'/
+		token LT_AMP ni- /'<&'/
+		token GT_AMP ni- /'>&'/
+		token AMP_GT ni- /'&>'/
+		token AMP_GT_GT ni- /'&>>'/
+		token LT_LT_LT ni- /'<<<'/
+
+		token LT_LT ni- /'<<'/
+		{
+			HereStrip = false
+			input->push( make_token( typeid<LT_LT>, input->pull( match_length ) ) )
+		}
+
+		token LT_LT_DASH ni- /'<<-'/
+		{
+			HereStrip = true
+			input->push( make_token( typeid<LT_LT_DASH>, input->pull( match_length ) ) )
+		}
+
+		# The file descriptor of a redirection, or the variable to put it in.
+		token io_number ni- /[0-9]+ [<>]/ -ni
+		{
+			input->push( make_token( typeid<io_number>, input->pull( match_length - 1 ) ) )
+		}
+
+		token io_var ni- /'{' name '}' [<>]/ -ni
+		{
+			input->push( make_token( typeid<io_var>, input->pull( match_length - 1 ) ) )
+		}
+
+		token op_not ni- /[<>] '('/
+	end
+
+	#
+	# The start of other words
+	#
+
+	# The name of a command after an assignment or a redirection. There are no
+	# keywords here, so in `a=1 time b' the command is time.
+	lex
+		ignore prefixed_blank /blank/
+		ignore prefixed_comment /remark/
+
+		token prefixed_not ni- /
+			glob_open | io_prefix | assign_start | assign_start lit_more |
+			'declare' | 'typeset' | 'local' | 'export' | 'readonly'
+		/
+
+		token prefixed_lit ni- /lit/ -ni
+	end
+
+	# A pattern of a case command. Where one can start, esac ends the command.
+	lex
+		ignore pattern_blank /blank/
+		ignore pattern_comment /remark/
+
+		token pattern_esac ni- /'esac'/
+		token pattern_lit ni- /lit/ -ni
+		token pattern_not ni- /glob_open/
+	end
+
+	# An element of an array.
+	lex
+		ignore array_blank /blank/
+		ignore array_comment /remark/
+
+		# With an assignment to it a bracket is a subscript. If not, it's a glob.
+		token array_not ni- /glob_open | sub_text '+'? '=' | sub_text '+'? '=' lit_more/
+
+		token array_lit ni- /lit/ -ni
+		token array_close ni- /')'/
+	end
+
+	lex
+		token array_index_open /'['/
+	end
+
+	# The names in for, select and coproc commands.
+	lex
+		ignore name_blank /blank/
+		ignore name_comment /remark/
+
+		token identifier ni- /name/
+	end
+
+	lex
+		ignore function_blank /blank/
+		ignore function_comment /remark/
+
+		token function_name ni- /( lit | glob_char )+/
+	end
+
+	lex
+		ignore in_blank /blank/
+		ignore in_comment /remark/
+
+		token IN ni- /'in'/
+		token in_not ni- /'in' ( lit_more | [$`"'] )/
+	end
+
+	# The options of time. These have to be before the start of a command, as a
+	# command name matches them too.
+	lex
+		ignore time_blank /blank/
+		ignore time_comment /remark/
+
+		token time_not ni- /'-p' lit_more | '--' lit_more/
+		token TIME_P ni- /'-p'/
+		token TIME_END ni- /'--'/
+	end
+
+	#
+	# The start of a command.
+	#
+	lex
+		ignore command_blank /blank/
+		ignore command_comment /remark/
+
+		token IF ni- /'if'/
+		token THEN ni- /'then'/
+		token ELIF ni- /'elif'/
+		token ELSE ni- /'else'/
+		token FI ni- /'fi'/
+		token WHILE ni- /'while'/
+		token UNTIL ni- /'until'/
+		token FOR ni- /'for'/
+		token SELECT ni- /'select'/
+		token DO ni- /'do'/
+		token DONE ni- /'done'/
+		token CASE ni- /'case'/
+		token ESAC ni- /'esac'/
+		token FUNCTION ni- /'function'/
+		token TIME ni- /'time'/
+		token COPROC ni- /'coproc'/
+
+		# With a compound command after the next word, that word is the name of the
+		# coprocess.
+		token COPROC_NAMED ni- /
+			'coproc' blank ( name - keyword ) [ \t] blank?
+				( '(' | ( '{' | '[[' | 'if' | 'while' | 'until' | 'for' | 'select' |
+					'case' ) white )
+		/
+		{
+			input->push( make_token( typeid<COPROC_NAMED>, input->pull( 6 ) ) )
+		}
+
+		token COPEN ni- /'{'/
+		token CCLOSE ni- /'}'/
+		token BANG ni- /'!'/
+		token COND_OPEN ni- /'[['/
+
+		# These take assignments as arguments.
+		token DECLARE ni- /'declare'/
+		token TYPESET ni- /'typeset'/
+		token LOCAL ni- /'local'/
+		token EXPORT ni- /'export'/
+		token READONLY ni- /'readonly'/
+
+		token subshell_open ni- /'('/
+
+		token command_not ni-
+			/[?*+@] '(' | io_prefix | arith_text | assign_start | assign_start lit_more | 'in'/
+
+		token command_lit ni- /lit/ -ni
+
+		# With more of a word after it, a keyword is not a keyword.
+		token command_keyword ni- /keyword [$`"'?*+@!]/ -ni
+		{
+			input->push( make_token( typeid<command_lit>, input->pull( match_length - 1 ) ) )
+		}
+	end
+
+	# An assignment. This has to be after the start of a command, as the name of a
+	# command matches it too.
+	lex
+		token var_name /name/
+	end
+
+	lex
+		ignore assign_blank /blank/
+		ignore assign_comment /remark/
+
+		token assign_op ni- /'=' | '+='/ -ni
+		token assign_array_open ni- /'=(' | '+=('/
+	end
+
+	lex
+		ignore arith_command_white /white/
+
+		token arith_command_open ni- /'(('/
+	end
+
+	#
+	# Arithmetic
+	#
+	lex
+		ignore arith_white /white/
+
+		# A number with a base can have any letters, and @ and _. Its digits can be
+		# an expansion.
+		token arith_number ni- /[0-9] [0-9A-Za-z_]* ( '#' [0-9A-Za-z_@]* )?/
+		token arith_name ni- /name/
+
+		token arith_comma ni- /','/
+		token arith_assign ni- /
+			'=' | '*=' | '/=' | '%=' | '+=' | '-=' | '<<=' | '>>=' | '&=' | '^=' | '|='
+		/
+		token arith_question ni- /'?'/
+		token arith_colon ni- /':'/
+		token arith_or ni- /'||'/
+		token arith_and ni- /'&&'/
+		token arith_bit_or ni- /'|'/
+		token arith_bit_xor ni- /'^'/
+		token arith_bit_and ni- /'&'/
+		token arith_equality ni- /'==' | '!='/
+		token arith_compare ni- /'<' | '>' | '<=' | '>='/
+		token arith_shift ni- /'<<' | '>>'/
+		token arith_sign ni- /'+' | '-'/
+		token arith_factor ni- /'*' | '/' | '%'/
+		token arith_power ni- /'**'/
+		token arith_step ni- /'++' | '--'/
+		token arith_invert ni- /'!' | '~'/
+		token arith_open ni- /'('/
+		token arith_close ni- /')'/
+		token arith_semi ni- /';'/
+	end
+
+	# Blanks aren't ignored after an expansion, so here they are a token.
+	lex
+		token arith_space /white/
+	end
+
+	# The second of the closing parentheses of an expansion, and of a command.
+	lex
+		token arith_sub_close /')'/
+		token old_arith_sub_close /']'/
+	end
+
+	lex
+		ignore arith_end_blank /blank/
+		ignore arith_end_comment /remark/
+
+		token arith_command_close ni- /')'/
+	end
+
+	left arith_comma
+	right arith_assign
+	right arith_question, arith_colon
+	left arith_or
+	left arith_and
+	left arith_bit_or
+	left arith_bit_xor
+	left arith_bit_and
+	left arith_equality
+	left arith_compare
+	left arith_shift
+	left arith_sign
+	left arith_factor
+	right arith_power
+
+	#
+	# Conditional commands, [[ ... ]]
+	#
+
+	rl cond_unary /'-' [a-hknoprstuvwxzGLNORS]/
+
+	# The start of a test.
+	lex
+		ignore cond_blank /blank/
+		ignore cond_comment /remark/
+
+		token cond_not ni- /'!'/
+		token cond_open ni- /'('/
+		token cond_unary_op ni- /cond_unary/
+
+		token cond_lit_not ni- /glob_open | ']]'/
+		token cond_lit ni- /lit/ -ni
+
+		# With more of a word after it, an operator is not an operator.
+		token cond_unary_lit ni- /cond_unary [$`"'?*+@!]/ -ni
+		{
+			input->push( make_token( typeid<cond_lit>, input->pull( match_length - 1 ) ) )
+		}
+	end
+
+	# The operand after an operator.
+	lex
+		ignore cond_right_blank /blank/
+
+		token cond_right_not ni- /glob_open | ']]'/
+		token cond_right_lit ni- /lit/ -ni
+	end
+
+	# What follows an operand.
+	lex
+		ignore cond_op_blank /blank/
+		ignore cond_op_comment /remark/
+
+		token cond_binary_op ni- /
+			'=' | '==' | '!=' | '<' | '>' |
+			'-' ( 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'nt' | 'ot' | 'ef' )
+		/
+		token cond_match_op ni- /'=~'/
+		token cond_and ni- /'&&'/
+		token cond_or ni- /'||'/
+		token cond_close ni- /')'/
+	end
+
+	lex
+		ignore cond_end_blank /blank/
+		ignore cond_end_comment /remark/
+
+		token cond_end ni- /']]'/
+		token cond_end_not ni- /']]' ( lit_more | [$`"'] )/
+	end
+
+	# Newlines aren't allowed everywhere, so they are not ignored.
+	lex
+		token cond_newline /'\n' white? ( remark white )*/
+	end
+
+	# A regular expression ends at a blank. In parentheses, it can have them.
+	lex
+		token regex_text /( [^ \t\n()&;<>$`"'\\] | '\\' any )+/
+		token regex_open /'('/
+		token regex_space /white ( remark white )*/
+	end
+
+	#
+	# The start of the input
+	#
+	lex
+		token shebang /'#!' [^\n]*/
+
+		# Blanks and comments. Anywhere else, the token before them ignores them.
+		token leader /blank | blank? '#' ( [^!\n] [^\n]* )? | blank remark/
+	end
+
+	#
+	# Expansions
+	#
+	# Each of these is without the token that closes it, which is in the def that
+	# uses it.
+	#
+
+	def double_string
+		[double_open Items: double_item*]
+
+	def param
+		[param_open param_ref Op: param_op?]
+
+	# In double quotes, or a here-document.
+	def double_param
+		[param_open param_ref Op: double_param_op?]
+
+	def arith_sub
+		[arith_sub_open Expr: arith_expr? arith_close]
+
+	def old_arith_sub
+		[old_arith_sub_open Expr: arith_expr?]
+
+	def command_sub
+		[command_sub_open command_list]
+
+	def brace_command_sub
+		[brace_command_sub_open closed_list]
+
+	def process_sub
+		[process_sub_open command_list]
+
+	# In a word.
+	def part
+		[single_string]
+	|	[ansi_string]
+	|	[double_string double_close]
+	|	[variable]
+	|	[param raw_brace_end]
+	|	[arith_sub arith_sub_close]
+	|	[old_arith_sub old_arith_sub_close]
+	|	[command_sub sub_command_close]
+	|	[brace_command_sub brace_command_close]
+	|	[process_sub sub_command_close]
+	|	[backquoted]
+	|	[dollar]
+
+	# In double quotes.
+	def double_part
+		[variable]
+	|	[double_param raw_brace_end]
+	|	[arith_sub arith_sub_close]
+	|	[old_arith_sub old_arith_sub_close]
+	|	[command_sub sub_command_close]
+	|	[brace_command_sub brace_command_close]
+	|	[double_backquoted]
+
+	# In a here-document.
+	def here_part
+		[variable]
+	|	[double_param raw_brace_end]
+	|	[arith_sub arith_sub_close]
+	|	[old_arith_sub old_arith_sub_close]
+	|	[command_sub sub_command_close]
+	|	[brace_command_sub brace_command_close]
+	|	[backquoted]
+
+	# Anywhere else: in brackets and braces, arithmetic and regular expressions.
+	def raw_part
+		[ansi_string]
+	|	[double_string double_close]
+	|	[variable]
+	|	[param raw_brace_end]
+	|	[arith_sub arith_sub_close]
+	|	[old_arith_sub old_arith_sub_close]
+	|	[command_sub sub_command_close]
+	|	[brace_command_sub brace_command_close]
+	|	[backquoted]
+	|	[dollar]
+
+	def double_item
+		[double_text]
+	|	[double_part]
+
+	#
+	# Words
+	#
+	# The first piece of a word depends on where the word is. The rest doesn't.
+	#
+
+	def more
+		[more_lit]
+	|	[part]
+	|	[glob]
+
+	# An extended glob.
+	def glob
+		[glob_open_paren Items: group_item* raw_paren_end]
+
+	def group_item
+		[raw_text] | [raw_slash] | [raw_bar] | [raw_bracket] | [raw_bracket_end]
+	|	[raw_brace_end]
+	|	[raw_paren Items: group_item* raw_paren_end]
+	|	[single_string]
+	|	[raw_part]
+
+	# The name of a command.
+	def command_word
+		[command_first Rest: more* word_end]
+	|	[command_first Rest: more* at_eof]
+
+	def command_first
+		[command_lit]
+	|	[part]
+
+	def prefixed_word
+		[prefixed_first Rest: more* word_end]
+	|	[prefixed_first Rest: more* at_eof]
+
+	def prefixed_first
+		[prefixed_lit]
+	|	[part]
+
+	def word
+		[word_first Rest: more* word_end]
+	|	[word_first Rest: more* at_eof]
+
+	def word_first
+		[arg_lit]
+	|	[part]
+	|	[glob]
+
+	#
+	# Parameter expansions
+	#
+
+	def param_ref
+		[param_name Subscript: subscript?] :Value
+	|	[param_length param_name Subscript: subscript?] :Length
+	|	[param_indirect param_name Subscript: subscript?] :Indirect
+
+	# The text of an associative array's subscript can be anything, so a subscript
+	# isn't parsed as arithmetic.
+	def subscript
+		[subscript_open Items: subscript_item* raw_bracket_end]
+
+	def subscript_item
+		[raw_text] | [raw_slash] | [raw_bar] | [raw_paren] | [raw_paren_end]
+	|	[raw_brace_end]
+	|	[raw_bracket Items: subscript_item* raw_bracket_end]
+	|	[single_string]
+	|	[raw_part]
+
+	def param_op
+		[param_default_op Word: param_item*] :Default
+	|	[param_other_op] :Other
+
+	def double_param_op
+		[param_default_op Word: double_param_item*] :Default
+	|	[param_other_op] :Other
+
+	def param_other_op
+		[param_trim_op Word: param_item*] :Trim
+	|	[param_replace_op Pattern: param_pattern_item* Replacement: param_replacement?] :Replace
+	|	[param_case_op Word: param_item*] :Case
+	|	[param_transform_op] :Transform
+	|	[param_names_op] :Names
+	|	[param_slice_op Offset: arith_expr? Length: param_slice_length?] :Slice
+
+	def param_replacement
+		[raw_slash Word: param_item*]
+
+	def param_slice_length
+		[arith_colon Length: arith_expr?]
+
+	def param_pattern_item
+		[raw_text] | [raw_bar] | [raw_paren] | [raw_paren_end]
+	|	[raw_bracket] | [raw_bracket_end]
+	|	[single_string]
+	|	[raw_part]
+
+	def param_item
+		[param_pattern_item]
+	|	[raw_slash]
+
+	# In double quotes, single quotes in a word are text, and there can be
+	# expansions between them. They come in pairs, and a brace between them doesn't
+	# end the expansion.
+	def double_param_item
+		[raw_text] | [raw_slash] | [raw_bar] | [raw_paren] | [raw_paren_end]
+	|	[raw_bracket] | [raw_bracket_end]
+	|	[raw_quote Items: quote_item* raw_quote]
+	|	[raw_part]
+
+	def quote_item
+		[raw_text] | [raw_slash] | [raw_bar] | [raw_paren] | [raw_paren_end]
+	|	[raw_bracket] | [raw_bracket_end]
+	|	[raw_brace_end]
+	|	[raw_part]
+
+	#
+	# Arithmetic
+	#
+
+	def arith_expr
+		[Left: arith_expr arith_comma Right: arith_expr] :Comma
+	|	[Left: arith_expr arith_assign Right: arith_expr] :Assign
+	|	[Test: arith_expr arith_question Then: arith_expr arith_colon
+			Else: arith_expr] :Conditional
+	|	[Left: arith_expr arith_or Right: arith_expr] :Or
+	|	[Left: arith_expr arith_and Right: arith_expr] :And
+	|	[Left: arith_expr arith_bit_or Right: arith_expr] :BitOr
+	|	[Left: arith_expr arith_bit_xor Right: arith_expr] :BitXor
+	|	[Left: arith_expr arith_bit_and Right: arith_expr] :BitAnd
+	|	[Left: arith_expr arith_equality Right: arith_expr] :Equality
+	|	[Left: arith_expr arith_compare Right: arith_expr] :Compare
+	|	[Left: arith_expr arith_shift Right: arith_expr] :Shift
+	|	[Left: arith_expr arith_sign Right: arith_expr] :Sum
+	|	[Left: arith_expr arith_factor Right: arith_expr] :Product
+	|	[Left: arith_expr arith_power Right: arith_expr] :Power
+	|	[arith_unary] :Unary
+
+	def arith_unary
+		[arith_sign Operand: arith_unary] :Sign
+	|	[arith_invert Operand: arith_unary] :Invert
+	|	[arith_step Operand: arith_unary] :Step
+	|	[arith_postfix] :Postfix
+
+	def arith_postfix
+		[arith_operand arith_step] :Step
+	|	[arith_operand] :Operand
+	|	[arith_open arith_expr arith_close] :Paren
+
+	# An expansion can give any part of an expression, such as the digits in 16#$x,
+	# or the operator in 1 $op 2. So these can be next to each other.
+	def arith_operand
+		[Atoms: arith_atom+]
+
+	def arith_atom
+		[arith_number]
+	|	[arith_name]
+	|	[arith_name subscript arith_space?]
+	|	[single_string arith_space?]
+	|	[raw_part arith_space?]
+
+	#
+	# Simple commands
+	#
+
+	def simple_command
+		[command_word Args: argument*] :Command
+	|	[Prefixes: command_prefix+ prefixed_word Args: argument*] :PrefixCommand
+	|	[Prefixes: command_prefix+] :Prefix
+	|	[decl_word Args: decl_argument*] :Decl
+	|	[Prefixes: command_prefix+ decl_word Args: decl_argument*] :PrefixDecl
+	|	[COPROC Command: simple_command] :Coproc
+
+	def command_prefix
+		[assignment]
+	|	[redirect]
+
+	def argument
+		[word]
+	|	[redirect]
+
+	def decl_word
+		[DECLARE] | [TYPESET] | [LOCAL] | [EXPORT] | [READONLY]
+
+	def decl_argument
+		[assignment]
+	|	[decl_plain]
+	|	[redirect]
+
+	def decl_plain
+		[decl_first Rest: more* word_end]
+	|	[decl_first Rest: more* at_eof]
+
+	def decl_first
+		[decl_lit]
+	|	[part]
+	|	[glob]
+
+	# The value can be empty.
+	def assignment
+		[var_name Subscript: subscript? assign_op Rest: more* word_end] :Scalar
+	|	[var_name Subscript: subscript? assign_op Rest: more* at_eof] :ScalarEof
+	|	[var_name Subscript: subscript? array array_close] :Array
+
+	def array
+		[assign_array_open Items: array_item*]
+
+	def array_item
+		[array_index assign_op Rest: more* word_end] :Index
+	|	[array_first Rest: more* word_end] :Word
+	|	[newline] :Newline
+
+	def array_index
+		[array_index_open Items: subscript_item* raw_bracket_end]
+
+	def array_first
+		[array_lit]
+	|	[part]
+	|	[glob]
+
+	#
+	# Redirections
+	#
+
+	# In `>&2 <a' the 2 is a word. In `>&2<a' it's an io_number, and it's still what
+	# to copy, as it can't belong to both.
+	def redirect
+		[Target: io_target? redirect_op word] :File
+	|	[Target: io_target? LT_AMP From: io_number] :DupIn
+	|	[Target: io_target? GT_AMP From: io_number] :DupOut
+	|	[Target: io_target? here_redirect_op here_delim] :Here
+
+	def io_target
+		[io_number]
+	|	[io_var]
+
+	def redirect_op
+		[LT] | [GT] | [GT_GT] | [GT_PIPE] | [LT_GT] | [LT_AMP] | [GT_AMP]
+	|	[AMP_GT] | [AMP_GT_GT]
+	|	[LT_LT_LT]
+
+	def here_redirect_op
+		[LT_LT]
+	|	[LT_LT_DASH]
+
+	# The here-documents that start on a line come after its newline, in the order
+	# of the redirections.
+	def newline
+		[nl Docs: here_doc*]
+
+	def here_doc
+		[here_open Lines: here_line* here_close]
+	|	[here_open Lines: here_line* at_eof]
+
+	def here_line
+		[here_raw_line]
+	|	[here_line_open Items: here_item* here_newline]
+	|	[here_line_open Items: here_item* at_eof]
+
+	def here_item
+		[here_text]
+	|	[here_part]
+
+	#
+	# Pipelines and lists
+	#
+	# In `if a; then b fi' the fi is an argument, and the command doesn't end. In
+	# `if a; then (b) fi' it's a keyword. So where a keyword ends a list, the last
+	# command can be without a separator only if it's a compound command. This is
+	# what the simple and compound versions of the defs are for. They have a simple
+	# and a compound command at the end.
+	#
+
+	def pipeline_prefix
+		[BANG]
+	|	[TIME TIME_P? TIME_END?]
+
+	def pipeline_head
+		[Before: pipeline_head command pipe_op newline*]
+	|	[]
+
+	def pipe_op
+		[PIPE] | [PIPE_AMP]
+
+	def command
+		[compound_command]
+	|	[simple_command]
+
+	def compound_pipeline
+		[Prefixes: pipeline_prefix* pipeline_head compound_command]
+
+	def simple_pipeline
+		[Prefixes: pipeline_prefix* pipeline_head simple_command]
+	|	[Alone: pipeline_prefix+]
+
+	def pipeline
+		[compound_pipeline]
+	|	[simple_pipeline]
+
+	def and_or_head
+		[Before: and_or_head pipeline and_or_op newline*]
+	|	[]
+
+	def and_or_op
+		[AND] | [OR]
+
+	def compound_and_or
+		[and_or_head compound_pipeline]
+
+	def simple_and_or
+		[and_or_head simple_pipeline]
+
+	def and_or
+		[compound_and_or]
+	|	[simple_and_or]
+
+	def separator
+		[SEMI newline*]
+	|	[AMP newline*]
+	|	[newline+]
+
+	def statement
+		[and_or separator]
+
+	# The lists all start with the same defs. If one had statement<* where another
+	# has statement<+, then the parser would have to pick one at the start of the
+	# list. Finding at the end that it's the wrong one, it would parse the list
+	# again, and so the time would double with each level of nesting.
+
+	# A list that an operator ends. It can be empty.
+	def command_list
+		[newline* Statements: statement<+ Last: and_or?]
+	|	[newline* Last: and_or?]
+
+	# A list that a keyword or a brace ends.
+	def closed_list
+		[newline* Statements: statement<+ Last: compound_and_or?]
+	|	[newline* Only: compound_and_or]
+
+	#
+	# Compound commands
+	#
+
+	def compound_command
+		[compound Redirects: redirect*]
+	|	[function_def]
+
+	def compound
+		[group]
+	|	[subshell]
+	|	[arith_command]
+	|	[cond_command]
+	|	[if_command]
+	|	[while_command]
+	|	[for_command]
+	|	[select_command]
+	|	[case_command]
+	|	[coproc_command]
+
+	def group
+		[COPEN closed_list CCLOSE]
+
+	def subshell
+		[subshell_open newline* Statements: statement<+ Last: and_or? PCLOSE]
+	|	[subshell_open newline* Only: and_or PCLOSE]
+
+	def arith_command
+		[arith_command_open Expr: arith_expr? arith_close arith_command_close]
+
+	def if_command
+		[IF Test: closed_list THEN Then: closed_list Elifs: elif_part* Else: else_part? FI]
+
+	def elif_part
+		[ELIF Test: closed_list THEN Then: closed_list]
+
+	def else_part
+		[ELSE closed_list]
+
+	def while_command
+		[WHILE Test: closed_list DO Body: closed_list DONE] :While
+	|	[UNTIL Test: closed_list DO Body: closed_list DONE] :Until
+
+	def for_command
+		[FOR identifier Words: for_words? for_body] :In
+	|	[FOR arith_command_open Init: arith_expr? arith_semi Test: arith_expr? arith_semi
+			Step: arith_expr? arith_close arith_command_close for_separator? for_body] :Arith
+
+	def select_command
+		[SELECT identifier Words: for_words? for_body]
+
+	def for_words
+		[newline* IN Words: word* for_separator]
+	|	[for_separator]
+
+	def for_separator
+		[SEMI newline*]
+	|	[newline+]
+
+	def for_body
+		[DO closed_list DONE]
+	|	[COPEN closed_list CCLOSE]
+
+	def case_command
+		[CASE word newline* IN newline* Items: case_item<* pattern_esac]
+	|	[CASE word newline* IN newline* Items: case_item<* Last: last_case_item ESAC]
+
+	def case_item
+		[case_patterns command_list case_end newline*]
+
+	# The operator can be left out at the end of the last one.
+	def last_case_item
+		[case_patterns closed_list]
+	|	[case_patterns newline*]
+
+	def case_end
+		[SEMI_SEMI] | [SEMI_AMP] | [SEMI_SEMI_AMP]
+
+	def case_patterns
+		[POPEN pattern_list PCLOSE]
+	|	[pattern_list PCLOSE]
+
+	def pattern_list
+		[Before: pattern_list PIPE pattern]
+	|	[pattern]
+
+	def pattern
+		[pattern_first Rest: more* word_end]
+
+	def pattern_first
+		[pattern_lit]
+	|	[part]
+	|	[glob]
+
+	def coproc_command
+		[COPROC_NAMED identifier compound]
+	|	[COPROC compound]
+
+	def function_def
+		[command_word POPEN PCLOSE newline* function_body] :Name
+	|	[FUNCTION function_name function_parens? newline* function_body] :Keyword
+
+	def function_parens
+		[POPEN PCLOSE]
+
+	def function_body
+		[compound Redirects: redirect*]
+
+	#
+	# Conditional commands
+	#
+
+	def cond_command
+		[COND_OPEN cond_newline? cond_expr cond_end]
+
+	def cond_expr
+		[Left: cond_expr cond_or cond_newline? Right: cond_and_expr] :Or
+	|	[Right: cond_and_expr] :Base
+
+	def cond_and_expr
+		[Left: cond_and_expr cond_and cond_newline? Right: cond_term] :And
+	|	[Right: cond_term] :Base
+
+	# A test can end with newlines, but not if it's only a word.
+	def cond_term
+		[cond_not cond_newline? Term: cond_term] :Not
+	|	[cond_open cond_newline? cond_expr cond_close cond_newline?] :Paren
+	|	[cond_unary_op cond_right cond_newline?] :Unary
+	|	[cond_left cond_binary_op cond_right cond_newline?] :Binary
+	|	[cond_left cond_match_op regex regex_space?] :Match
+	|	[cond_left] :Word
+
+	def cond_left
+		[cond_left_first Rest: more* word_end]
+
+	def cond_left_first
+		[cond_lit]
+	|	[part]
+	|	[glob]
+
+	def cond_right
+		[cond_right_first Rest: more* word_end]
+
+	def cond_right_first
+		[cond_right_lit]
+	|	[part]
+	|	[glob]
+
+	def regex
+		[Items: regex_item+]
+
+	def regex_item
+		[regex_text]
+	|	[regex_open Items: group_item* raw_paren_end]
+	|	[single_string]
+	|	[raw_part]
+
+	#
+	# The script
+	#
+
+	# Bash runs a command before it reads the next one, so there is no need to go
+	# back over it.
+	def top_statement
+		[statement] commit
+
+	def script
+		[shebang? leader? newline* Statements: top_statement<* Last: and_or?]
+end
